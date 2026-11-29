@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { Mic, Square, Loader2, Volume2, Send, Sparkles } from 'lucide-react';
-import { MIC_STATUS_LABELS, QUICK_SAMPLE_PHRASES } from '../utils/localize.js';
+import { MIC_STATUS_LABELS, getQuickSuggestions, getLanguageMeta } from '../utils/localize.js';
 
 export default function MicHero({
   micState = 'idle', // 'idle' | 'listening' | 'processing' | 'speaking'
   activeLang = 'en',
+  suggestionLanguage = null,
   interimTranscript = '',
   voiceNotice = '',
   sttModeLabel = '',
@@ -13,6 +14,7 @@ export default function MicHero({
   onSubmitText,
 }) {
   const [typedText, setTypedText] = useState('');
+  const [tappedSuggestion, setTappedSuggestion] = useState(null);
   const labels = MIC_STATUS_LABELS[activeLang] || MIC_STATUS_LABELS.en;
   const statusText = labels[micState] || labels.idle;
 
@@ -31,7 +33,7 @@ export default function MicHero({
         <div className="mb-1.5 flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-[#FBBF24]">
             <Sparkles className="h-3.5 w-3.5" />
-            Need inspiration? Try asking
+            {suggestionLanguage ? `Try asking in ${getLanguageMeta(suggestionLanguage).nativeName}` : 'Need inspiration? Try asking'}
           </span>
           {sttModeLabel && (
             <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-[#E7D8C9]">
@@ -40,13 +42,14 @@ export default function MicHero({
           )}
         </div>
         <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
-          {QUICK_SAMPLE_PHRASES.map((phrase) => (
+          {getQuickSuggestions(suggestionLanguage).map((phrase) => (
             <button
               key={phrase.id}
               type="button"
               disabled={disabled || micState === 'processing'}
-              onClick={() => onSubmitText(phrase.text, phrase.lang)}
-              className="inline-flex min-h-12 shrink-0 items-center gap-2 rounded-2xl border border-[#D97706]/30 bg-[#2A1F1A] px-3.5 py-2 text-left text-xs font-semibold text-[#FAF5EE] transition hover:border-[#F59E0B] hover:bg-[#3A2B24] disabled:opacity-50"
+              onClick={() => { setTappedSuggestion(null); requestAnimationFrame(() => setTappedSuggestion(phrase.id)); onSubmitText(phrase.text, phrase.lang); }}
+              onAnimationEnd={() => setTappedSuggestion(null)}
+              className={`${tappedSuggestion === phrase.id ? 'suggestion-tap' : ''} inline-flex min-h-12 shrink-0 items-center gap-2 rounded-2xl border border-[#D97706]/30 bg-[#2A1F1A] px-3.5 py-2 text-left text-xs font-semibold text-[#FAF5EE] transition hover:border-[#F59E0B] hover:bg-[#3A2B24] disabled:opacity-50`}
             >
               <span className="rounded-md bg-[#D97706]/25 px-1.5 py-0.5 text-[10px] font-bold text-[#FCD34D]">
                 {phrase.badge}

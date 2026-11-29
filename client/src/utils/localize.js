@@ -124,6 +124,23 @@ export const QUICK_SAMPLE_PHRASES = [
   },
 ];
 
+const EXTRA_SUGGESTIONS = {
+  hi: ['₹200 के अंदर शाकाहारी खाना सुझाइए', 'मसाला डोसा में क्या है?', 'मेरी कार्ट दिखाइए'],
+  kn: ['₹200 ಒಳಗೆ ಸಸ್ಯಾಹಾರಿ ಊಟವನ್ನು ಸೂಚಿಸಿ', 'ಮಸಾಲೆ ದೋಸೆಯಲ್ಲಿ ಏನಿದೆ?', 'ನನ್ನ ಕಾರ್ಟ್ ತೋರಿಸಿ'],
+  ta: ['₹200க்குள் சைவ உணவு பரிந்துரைக்கவும்', 'மசாலா தோசையில் என்ன இருக்கிறது?', 'எனது கார்ட்டைக் காட்டுங்கள்'],
+  te: ['₹200 లోపు శాఖాహార భోజనం సూచించండి', 'మసాలా దోసలో ఏముంది?', 'నా కార్ట్ చూపించండి'],
+};
+
+export function getQuickSuggestions(language = null) {
+  if (!language) return QUICK_SAMPLE_PHRASES;
+  const existing = QUICK_SAMPLE_PHRASES.filter((phrase) => phrase.lang === language);
+  const badge = getLanguageMeta(language).shortLabel;
+  const extra = (EXTRA_SUGGESTIONS[language] || []).map((text, index) => ({
+    id: `${language}-extra-${index}`, lang: language, badge, label: text, text,
+  }));
+  return [...existing, ...extra];
+}
+
 export const MIC_STATUS_LABELS = {
   en: {
     idle: 'Tap to Speak',

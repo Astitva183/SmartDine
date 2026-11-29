@@ -200,7 +200,12 @@ button:disabled { cursor: not-allowed; }
   from { opacity: 0; transform: translateY(14px) scale(.99); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
+@keyframes suggestionTap {
+  0%, 100% { transform: scale(1); }
+  40% { transform: scale(.95); background-color: #674426; box-shadow: 0 0 0 3px #d6aa6340; }
+}
 @media (prefers-reduced-motion: no-preference) {
+  .suggestion-tap { animation: suggestionTap .3s ease-out; }
   .welcome-banner, .entrance-card, .voice-panel { animation: gentleEntrance .45s ease-out both; }
   .entrance-card { animation-delay: .08s; }
   .welcome-banner__image { animation: photoReveal .7s ease-out both; }

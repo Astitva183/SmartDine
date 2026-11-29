@@ -116,6 +116,7 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
   const [loadError, setLoadError] = useState('');
   const [menu, setMenu] = useState([]);
   const [activeLang, setActiveLang] = useState('en');
+  const [suggestionLanguage, setSuggestionLanguage] = useState(null);
   const [dietaryPrefs, setDietaryPrefs] = useState({
     vegetarian: false,
     vegan: false,
@@ -950,12 +951,17 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
               aria-label="Language picker"
             >
               {LANGUAGE_PICKER_OPTIONS.map((lang) => {
-                const active = activeLang === lang.code;
+                const active = suggestionLanguage === lang.code;
                 return (
                   <button
                     key={lang.code}
                     type="button"
-                    onClick={() => handleLanguageChange(lang.code)}
+                    onClick={() => {
+                      if (active) setSuggestionLanguage(null);
+                      else { setSuggestionLanguage(lang.code); handleLanguageChange(lang.code); }
+                    }}
+                    aria-pressed={active}
+                    title={active ? 'Show suggestions in all languages' : `Select ${lang.nativeName}`}
                     className={`min-h-12 shrink-0 rounded-xl border px-3 text-xs font-extrabold transition ${
                       active
                         ? 'border-[#FBBF24] bg-[#FBBF24] text-[#1E1612] shadow'
@@ -995,6 +1001,7 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
               </button>
             </div>
           </div>
+          <p className="mt-1 text-[11px] text-[#D7C4B2]">Voice language: {getLanguageMeta(activeLang).nativeName} · Tap a language again to show all suggestions</p>
         </div>
       </header>
 
@@ -1171,6 +1178,7 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
             <MicHero
               micState={micState}
               activeLang={activeLang}
+              suggestionLanguage={suggestionLanguage}
               interimTranscript={interimTranscript}
               voiceNotice={voiceNotice}
               sttModeLabel={sttModeLabel}
