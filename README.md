@@ -85,8 +85,6 @@ cp .env.example .env
 
 ---
 
-## Submission Artifacts
+## Deployment
 
-- **Pitch Deck PDF**: [`docs/SmartDine-Voice-Pitch-Deck.pdf`](docs/SmartDine-Voice-Pitch-Deck.pdf) (7 widescreen slides with extractable text)
-- **Demo Video Script (2m30s)**: [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md)
-- **Cloud Deployment**: Ready for any container host (Render, Railway, Fly.io, Google Cloud Run) using the root [`Dockerfile`](Dockerfile) exposing port `3000` with built-in `HEALTHCHECK` on `/api/health`.
+The root [`Dockerfile`](Dockerfile) exposes port `3000` and includes a health check at `/api/health`.
