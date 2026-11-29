@@ -957,7 +957,7 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
                     key={lang.code}
                     type="button"
                     onClick={() => {
-                      if (active) setSuggestionLanguage(null);
+                      if (active) setSuggestionLanguage('all');
                       else { setSuggestionLanguage(lang.code); handleLanguageChange(lang.code); }
                     }}
                     aria-pressed={active}

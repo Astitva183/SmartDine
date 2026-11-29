@@ -133,6 +133,15 @@ const EXTRA_SUGGESTIONS = {
 
 export function getQuickSuggestions(language = null) {
   if (!language) return QUICK_SAMPLE_PHRASES;
+  if (language === 'all') {
+    return [
+      ...QUICK_SAMPLE_PHRASES,
+      ...['ta', 'te'].map((code) => {
+        const text = EXTRA_SUGGESTIONS[code][0];
+        return { id: `${code}-all-0`, lang: code, badge: getLanguageMeta(code).shortLabel, label: text, text };
+      }),
+    ];
+  }
   const existing = QUICK_SAMPLE_PHRASES.filter((phrase) => phrase.lang === language);
   const badge = getLanguageMeta(language).shortLabel;
   const extra = (EXTRA_SUGGESTIONS[language] || []).map((text, index) => ({

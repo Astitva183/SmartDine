@@ -10,4 +10,5 @@ test('suggestions retain defaults and offer examples for each selected language'
     assert.ok(suggestions.every((item) => item.lang === language && item.text));
   }
   assert.deepEqual(getQuickSuggestions(null), QUICK_SAMPLE_PHRASES);
+  assert.deepEqual(new Set(getQuickSuggestions('all').map((item) => item.lang)), new Set(['en', 'hi', 'kn', 'ta', 'te']));
 });
