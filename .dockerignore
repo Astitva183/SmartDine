@@ -1,0 +1,9 @@
+node_modules
+client/dist
+.git
+.env
+.env.*
+data
+.DS_Store
+docs/*.pdf
+tests

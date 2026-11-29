@@ -1,0 +1,99 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --color-cream: #FAF5EE;
+    --color-sand: #F3E9DA;
+    --color-espresso: #1E1612;
+    --color-espresso-soft: #2E221C;
+    --color-saffron: #D97706;
+    --color-terracotta: #C2410C;
+    --color-cardamom: #15803D;
+    --color-crimson: #B91C1C;
+  }
+
+  html {
+    font-family:
+      'Plus Jakarta Sans',
+      'Noto Sans Kannada',
+      'Noto Sans Devanagari',
+      'Noto Sans Tamil',
+      'Noto Sans Telugu',
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .font-display {
+    font-family:
+      'Fraunces',
+      'Noto Sans Kannada',
+      'Noto Sans Devanagari',
+      'Noto Sans Tamil',
+      'Noto Sans Telugu',
+      Georgia,
+      serif;
+  }
+}
+
+@keyframes micPulseRing {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.38);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+@keyframes voiceWave {
+  0%, 100% {
+    transform: scaleY(0.38);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes slideUpSheet {
+  from {
+    transform: translateY(18px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-mic-ring {
+  animation: micPulseRing 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.animate-mic-ring-delay {
+  animation: micPulseRing 1.6s cubic-bezier(0.22, 1, 0.36, 1) 0.55s infinite;
+}
+
+.animate-voice-bar {
+  animation: voiceWave 0.75s ease-in-out infinite;
+  transform-origin: center;
+}
+
+.animate-sheet-up {
+  animation: slideUpSheet 0.22s ease-out both;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
