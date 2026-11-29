@@ -15,6 +15,8 @@
 
 **Zero `.env` file and zero external API keys required.** SmartDine Voice boots straight into production mode with its built-in 5-language deterministic NLU, Browser Web Speech fallback, Visual Menu touch mode, and persistent state volume:
 
+To try cloud services without editing a file, open **Optional: add API keys** on the table assistant page and enter a Gemini key, a Sarvam key, or both. These keys are kept only in the current browser tab and sent with that tab's requests; closing the tab clears them. Use localhost or HTTPS, and only enter keys on a server you trust. The app does not verify a key until it is used. Server-wide keys may still be set using `.env`.
+
 ```bash
 docker compose up --build
 ```

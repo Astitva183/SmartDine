@@ -75,7 +75,7 @@ export default function MicHero({
             disabled={disabled || micState === 'processing'}
             onClick={onMicClick}
             aria-label={statusText}
-            className={`relative z-10 flex h-20 w-20 items-center justify-center rounded-full border-2 shadow-lg transition active:scale-95 disabled:opacity-60 ${
+            className={`mic-hero-button ${micState === 'idle' ? 'mic-idle' : ''} relative z-10 flex h-20 w-20 items-center justify-center rounded-full border-2 shadow-lg transition active:scale-95 disabled:opacity-60 ${
               micState === 'listening'
                 ? 'border-[#FCA5A5] bg-[#C2410C] text-white shadow-[#C2410C]/40'
                 : micState === 'processing'

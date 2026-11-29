@@ -43,6 +43,7 @@ import {
 } from './cartOrderService.mjs';
 import { runAssistantTurn } from './aiAgent.mjs';
 import { transcribeAudio, synthesizeSpeech } from './voiceService.mjs';
+import { getApiKeys, withRequestKeys } from './requestKeys.mjs';
 
 loadEnv();
 
@@ -50,8 +51,9 @@ const __filename = fileURLToPath(import.meta.url);
 const CLIENT_DIST_DIR = path.join(ROOT_DIR, 'client', 'dist');
 
 function getRuntimeCapabilities() {
-  const gemini = Boolean(String(process.env.GEMINI_API_KEY || '').trim());
-  const sarvam = Boolean(String(process.env.SARVAM_API_KEY || '').trim());
+  const keys = getApiKeys();
+  const gemini = Boolean(String(keys.gemini).trim());
+  const sarvam = Boolean(String(keys.sarvam).trim());
   const aiProvider = gemini ? 'gemini' : sarvam ? 'sarvam' : 'fallback_nlu';
   const voiceProvider = sarvam ? 'sarvam' : gemini ? 'gemini' : 'web_speech';
 
@@ -89,6 +91,7 @@ export function createApp() {
 
   app.use(cors());
   app.use(express.json({ limit: '15mb' }));
+  app.use(withRequestKeys);
 
   // Health & capabilities
   app.get('/api/health', (req, res) => {

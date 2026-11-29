@@ -362,7 +362,7 @@ export default function VisualMenuView({
             return (
               <article
                 key={dish.id}
-                className={`flex flex-col justify-between rounded-3xl border p-4 shadow-sm transition ${
+                className={`dish-card flex flex-col justify-between rounded-3xl border p-4 shadow-sm transition ${
                   soldOut
                     ? 'border-[#1E1612]/15 bg-[#F3E9DA]/60 opacity-90'
                     : 'border-[#1E1612]/12 bg-[#FFFDF9] hover:border-[#D97706]/50'

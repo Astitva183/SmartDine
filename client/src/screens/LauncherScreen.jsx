@@ -97,7 +97,7 @@ export default function LauncherScreen() {
           <div className="welcome-banner__image" role="img" aria-label="A freshly prepared masala dosa" />
         </section>
         {/* Left column: Restaurant + Table Selector + Simulated QR */}
-        <section className="space-y-5 rounded-3xl border border-[#1E1612]/10 bg-[#FFFDF9] p-5 shadow-lg lg:col-span-7 sm:p-6">
+        <section className="entrance-card space-y-5 rounded-3xl border border-[#1E1612]/10 bg-[#FFFDF9] p-5 shadow-lg lg:col-span-7 sm:p-6">
           {/* Runtime AI / Voice Capability Status Banner */}
           {health && (
             <details className="connection-details">
@@ -230,7 +230,7 @@ export default function LauncherScreen() {
         </section>
 
         {/* Right column: Concise Quick-Demo Guide */}
-        <aside className="flex flex-col justify-between gap-5 rounded-3xl border border-[#D97706]/30 bg-[#1E1612] p-5 text-[#FAF5EE] shadow-xl lg:col-span-5 sm:p-6">
+        <aside className="entrance-card flex flex-col justify-between gap-5 rounded-3xl border border-[#D97706]/30 bg-[#1E1612] p-5 text-[#FAF5EE] shadow-xl lg:col-span-5 sm:p-6">
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full bg-[#D97706]/20 px-3 py-1 text-xs font-bold uppercase tracking-wider text-[#FCD34D]">
               <Sparkles className="h-3.5 w-3.5" />

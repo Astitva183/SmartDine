@@ -180,6 +180,46 @@ button:disabled { cursor: not-allowed; }
   color: #a86a43;
   font-size: 1.5rem;
 }
+@keyframes gentleEntrance {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes photoReveal {
+  from { opacity: 0; transform: scale(1.04); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes warmGlow {
+  0%, 100% { box-shadow: 0 0 0 0 #e9a43a30, 0 6px 20px #b54e1640; }
+  50% { box-shadow: 0 0 0 9px #e9a43a15, 0 6px 26px #db832c70; }
+}
+@keyframes ornamentShimmer {
+  0%, 100% { opacity: .55; letter-spacing: .35em; }
+  50% { opacity: 1; letter-spacing: .46em; }
+}
+@keyframes cardReveal {
+  from { opacity: 0; transform: translateY(14px) scale(.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .welcome-banner, .entrance-card, .voice-panel { animation: gentleEntrance .45s ease-out both; }
+  .entrance-card { animation-delay: .08s; }
+  .welcome-banner__image { animation: photoReveal .7s ease-out both; }
+  .message-enter, .order-card { animation: gentleEntrance .3s ease-out both; }
+  .dish-card { animation: cardReveal .4s ease-out both; transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease; }
+  .dish-card:nth-child(4n + 2) { animation-delay: .05s; }
+  .dish-card:nth-child(4n + 3) { animation-delay: .1s; }
+  .dish-card:nth-child(4n + 4) { animation-delay: .15s; }
+  .mic-idle:not(:disabled) { animation: warmGlow 3s ease-in-out infinite; }
+  .voice-panel::before { animation: ornamentShimmer 4s ease-in-out infinite; }
+  .welcome-banner__eyebrow { animation: gentleEntrance .6s .15s ease-out both; }
+  .dish-card img { transition: transform .3s ease; }
+  @media (hover: hover) {
+    .dish-card:hover { transform: translateY(-3px); box-shadow: 0 12px 24px #4b2c171c; }
+    .dish-card:hover img { transform: scale(1.035); }
+  }
+  button { transition-property: background-color, border-color, color, box-shadow, transform; transition-duration: .18s; }
+  button:active:not(:disabled) { transform: scale(.98); }
+}
 @media (max-width: 600px) {
   .welcome-banner { grid-template-columns: 1fr; }
   .welcome-banner__image { min-height: 145px; background-image: linear-gradient(180deg, #ece0cd 0%, transparent 45%), url('/dishes/masala-dosa.jpg'); }

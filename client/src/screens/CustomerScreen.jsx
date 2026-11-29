@@ -14,6 +14,8 @@ import {
   X,
   CheckCircle2,
   Sparkles,
+  Pause,
+  Play,
 } from 'lucide-react';
 import {
   fetchBootstrap,
@@ -47,6 +49,8 @@ import {
   startWebSpeechRecognition,
   speakAssistantText,
   stopSpeaking,
+  pauseSpeaking,
+  resumeSpeaking,
 } from '../utils/voice.js';
 import { navigateTo } from '../utils/router.js';
 import { VegMarker, SpiceMeter } from '../components/DietBadges.jsx';
@@ -54,6 +58,7 @@ import DishImage from '../components/DishImage.jsx';
 import DishDetailsModal from '../components/DishDetailsModal.jsx';
 import DietaryModal from '../components/DietaryModal.jsx';
 import MicHero from '../components/MicHero.jsx';
+import ApiKeySettings from '../components/ApiKeySettings.jsx';
 import CartBarAndDrawer, {
   ConfirmOrderModal,
   OrderStatusTracker,
@@ -128,6 +133,8 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
   const [micState, setMicState] = useState('idle');
   const [interimTranscript, setInterimTranscript] = useState('');
   const [voiceNotice, setVoiceNotice] = useState('');
+  const [playingMessageId, setPlayingMessageId] = useState(null);
+  const [speechPaused, setSpeechPaused] = useState(false);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [confirmSnapshot, setConfirmSnapshot] = useState(null);
@@ -149,6 +156,7 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
   const capabilitiesRef = useRef(capabilities);
   const welcomeSpokenTableRef = useRef(null);
   const dismissedConfirmAtRef = useRef(null);
+  const playbackIdRef = useRef(0);
 
   mutedRef.current = muted;
   capabilitiesRef.current = capabilities;
@@ -166,12 +174,17 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
   const speakMessage = useCallback(
     async (text, lang, { messageId = null, isAutoWelcome = false } = {}) => {
       if (mutedRef.current || !text) return;
+      const playbackId = ++playbackIdRef.current;
+      setPlayingMessageId(null);
+      setSpeechPaused(false);
       const result = await speakAssistantText({
         text,
         language: lang,
         capabilities: capabilitiesRef.current,
         isAutoWelcome,
         onStart: (mode) => {
+          if (playbackId !== playbackIdRef.current) return;
+          setPlayingMessageId(messageId);
           setMicState((prev) => (prev === 'listening' || prev === 'processing' ? prev : 'speaking'));
           setAutoplayBlocked(false);
           if (messageId) {
@@ -181,6 +194,9 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
           }
         },
         onEnd: () => {
+          if (playbackId !== playbackIdRef.current) return;
+          setPlayingMessageId(null);
+          setSpeechPaused(false);
           setMicState((prev) => (prev === 'speaking' ? 'idle' : prev));
         },
       });
@@ -191,6 +207,13 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
     },
     []
   );
+
+  useEffect(() => {
+    if (micState !== 'speaking') {
+      setPlayingMessageId(null);
+      setSpeechPaused(false);
+    }
+  }, [micState]);
 
   const loadTableData = useCallback(
     async ({ speakWelcomeIfFresh = false } = {}) => {
@@ -369,6 +392,11 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
 
   const handleLanguageChange = async (langCode) => {
     markUserInteraction();
+    playbackIdRef.current += 1;
+    stopSpeaking();
+    setPlayingMessageId(null);
+    setSpeechPaused(false);
+    setMicState((prev) => (prev === 'speaking' ? 'idle' : prev));
     setActiveLang(langCode);
     setMessages((prev) =>
       prev.map((m) =>
@@ -1033,6 +1061,13 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
 
       {/* Main Content Container */}
       <main className="mx-auto max-w-4xl space-y-4 px-3 pt-3 sm:px-4">
+        {activeTab === 'assistant' && (
+          <ApiKeySettings onKeysChanged={async () => {
+            const data = await fetchBootstrap(tableId);
+            setCapabilities(data.capabilities || {});
+            capabilitiesRef.current = data.capabilities || {};
+          }} />
+        )}
         {/* Dietary Preferences Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#1E1612]/10 bg-[#FFFDF9] px-3.5 py-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -1165,7 +1200,7 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
 
                   if (isUser) {
                     return (
-                      <div key={msg.id} className="flex justify-end">
+                      <div key={msg.id} className="message-enter flex justify-end">
                         <div className="max-w-[88%] rounded-3xl rounded-br-lg bg-[#1E1612] px-4 py-3 text-[#FAF5EE] shadow-sm sm:max-w-[78%]">
                           <div className="mb-1 flex items-center justify-end gap-1.5">
                             <span className="rounded-md bg-[#D97706]/25 px-2 py-0.5 text-[10px] font-extrabold text-[#FCD34D]">
@@ -1182,7 +1217,7 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
                   }
 
                   return (
-                    <div key={msg.id} className="flex flex-col items-start gap-2.5">
+                    <div key={msg.id} className="message-enter flex flex-col items-start gap-2.5">
                       <div className="w-full max-w-[96%] rounded-3xl rounded-bl-lg border border-[#D97706]/25 bg-[#FAF5EE] p-4 text-[#1E1612] shadow-xs sm:max-w-[88%]">
                         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -1190,15 +1225,27 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
                               {langMeta.shortLabel}
                             </span>
                             <span className="rounded-full border border-[#1E1612]/15 bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#4A3B32]">
-                              {formatEngineLabel(msg.engine)}
+                              {formatEngineLabel(msg.engine)} · Response
                             </span>
                             {msg.voiceMode && (
                               <span className="rounded-full bg-[#15803D]/15 px-2 py-0.5 text-[10px] font-bold text-[#15803D]">
-                                {msg.voiceMode === 'web_speech' ? 'Browser Voice' : 'Cloud Voice'}
+                                {msg.voiceMode === 'web_speech' ? 'Browser voice' : msg.voiceMode === 'gemini' ? 'Gemini voice' : msg.voiceMode === 'sarvam' ? 'Sarvam voice' : 'Cloud voice'}
                               </span>
                             )}
                           </div>
 
+                          <div className="flex flex-wrap gap-2">
+                          {playingMessageId === msg.id && (
+                            <button type="button" onClick={async () => {
+                              if (speechPaused) {
+                                if (await resumeSpeaking()) setSpeechPaused(false);
+                              } else if (pauseSpeaking()) setSpeechPaused(true);
+                            }} aria-label={speechPaused ? 'Resume voice reply' : 'Pause voice reply'}
+                              className="inline-flex min-h-12 items-center gap-1.5 rounded-xl border border-[#D97706]/35 bg-white px-3.5 text-xs font-bold text-[#1E1612] hover:bg-[#FEF3C7]">
+                              {speechPaused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+                              <span>{speechPaused ? 'Resume' : 'Pause'}</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -1214,6 +1261,7 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
                             <Volume2 className="h-4 w-4 text-[#C2410C]" />
                             <span>Replay</span>
                           </button>
+                          </div>
                         </div>
 
                         <p className="text-sm leading-relaxed font-medium text-[#1E1612] sm:text-base">

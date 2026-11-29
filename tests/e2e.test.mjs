@@ -155,6 +155,18 @@ beforeEach(() => {
   store.resetState();
 });
 
+it('uses browser-provided keys only for their request without exposing them', async () => {
+  const headers = { 'X-SmartDine-Gemini-Key': 'test-gemini-secret', 'X-SmartDine-Sarvam-Key': 'test-sarvam-secret' };
+  const [withKeys, withoutKeys] = await Promise.all([
+    originalFetch(`${baseUrl}/api/health`, { headers }).then((r) => r.text()),
+    originalFetch(`${baseUrl}/api/health`).then((r) => r.json()),
+  ]);
+  assert.deepEqual(JSON.parse(withKeys).keysConfigured, { gemini: true, sarvam: true });
+  assert.equal(withKeys.includes('test-gemini-secret'), false);
+  assert.equal(withKeys.includes('test-sarvam-secret'), false);
+  assert.deepEqual(withoutKeys.keysConfigured, { gemini: false, sarvam: false });
+});
+
 after(async () => {
   globalThis.fetch = originalFetch;
   if (originalGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
@@ -172,6 +184,20 @@ after(async () => {
 });
 
 describe('Namma Mane Tiffins Full-Stack E2E Verification', () => {
+  it('asks Gemini speech to read the displayed Tamil message verbatim', async () => {
+    setRuntimeKeys({ gemini: 'test-key', sarvam: '' });
+    const tamil = 'வணக்கம்! நம்ம மனே டிஃபின்ஸுக்கு வரவேற்கிறோம்.';
+    let prompt = '';
+    globalThis.fetch = async (url, init) => {
+      if (String(url).startsWith(baseUrl)) return originalFetch(url, init);
+      prompt = JSON.parse(init.body).contents[0].parts[0].text;
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/wav', data: 'UklGRg==' } }] } }] }), { status: 200 });
+    };
+    const result = await apiJson('/api/voice/tts', { method: 'POST', body: { text: tamil, language: 'ta' } });
+    assert.equal(result.body.provider, 'gemini');
+    assert.match(prompt, /exactly as written/i);
+    assert.ok(prompt.endsWith(tamil));
+  });
   it('serves health, bootstrap, 20 menu dishes, SPA routes, and clean 404 JSON', async () => {
     const health = await apiJson('/api/health');
     assert.equal(health.status, 200);

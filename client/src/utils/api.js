@@ -1,7 +1,19 @@
+function keyHeaders() {
+  try {
+    const headers = {};
+    const gemini = sessionStorage.getItem('smartdine_gemini_key');
+    const sarvam = sessionStorage.getItem('smartdine_sarvam_key');
+    if (gemini) headers['X-SmartDine-Gemini-Key'] = gemini;
+    if (sarvam) headers['X-SmartDine-Sarvam-Key'] = sarvam;
+    return headers;
+  } catch { return {}; }
+}
+
 async function requestJson(url, options = {}) {
   const config = {
     headers: {
       'Content-Type': 'application/json',
+      ...keyHeaders(),
       ...(options.headers || {}),
     },
     ...options,
@@ -65,7 +77,7 @@ export function sendAssistantTurn({ tableId, text, language }) {
 export async function transcribeVoiceAudio({ audioBase64, mimeType, languageHint }) {
   const response = await fetch('/api/voice/stt', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...keyHeaders() },
     body: JSON.stringify({ audioBase64, mimeType, languageHint }),
   });
   const data = await response.json().catch(() => ({ ok: false, fallback: 'web_speech' }));
@@ -75,7 +87,7 @@ export async function transcribeVoiceAudio({ audioBase64, mimeType, languageHint
 export async function synthesizeVoiceSpeech({ text, language }) {
   const response = await fetch('/api/voice/tts', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...keyHeaders() },
     body: JSON.stringify({ text, language }),
   });
   const data = await response.json().catch(() => ({ ok: false, fallback: 'web_speech' }));

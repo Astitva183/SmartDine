@@ -4,6 +4,7 @@ import {
   RESTAURANT_INFO,
   SUPPORTED_LANGUAGE_CODES,
 } from '../shared/menuData.mjs';
+import { getApiKeys } from './requestKeys.mjs';
 import {
   normalizeTableId,
   normalizeDietaryPrefs,
@@ -191,7 +192,7 @@ const GEMINI_TOOL_DECLARATIONS = [
 
 function redactSecrets(text) {
   let out = String(text ?? '');
-  const secrets = [process.env.GEMINI_API_KEY, process.env.SARVAM_API_KEY].filter(
+  const secrets = [getApiKeys().gemini, getApiKeys().sarvam].filter(
     (s) => s && s.trim().length >= 6
   );
   for (const secret of secrets) {
@@ -764,8 +765,8 @@ export async function runAssistantTurn({ tableId, text, language } = {}) {
   const normalizedTableId = normalizeTableId(tableId);
   const userText = String(text ?? '').trim();
 
-  const geminiKey = String(process.env.GEMINI_API_KEY || '').trim();
-  const sarvamKey = String(process.env.SARVAM_API_KEY || '').trim();
+  const geminiKey = String(getApiKeys().gemini).trim();
+  const sarvamKey = String(getApiKeys().sarvam).trim();
 
   // Fast path if neither key is configured
   if (!geminiKey && !sarvamKey) {

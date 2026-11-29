@@ -1,5 +1,6 @@
 import { LANGUAGE_MAP, SUPPORTED_LANGUAGE_CODES } from '../shared/menuData.mjs';
 import { detectLanguage } from './fallbackNlu.mjs';
+import { getApiKeys } from './requestKeys.mjs';
 
 const VOICE_TIMEOUT_MS = 10000;
 const GEMINI_STT_MODELS = [
@@ -11,7 +12,7 @@ const GEMINI_TTS_MODEL = 'gemini-3.8-flash-tts';
 
 function redactSecrets(text) {
   let out = String(text ?? '');
-  const secrets = [process.env.GEMINI_API_KEY, process.env.SARVAM_API_KEY].filter(
+  const secrets = [getApiKeys().gemini, getApiKeys().sarvam].filter(
     (s) => s && s.trim().length >= 6
   );
   for (const secret of secrets) {
@@ -256,8 +257,8 @@ export async function transcribeAudio({ audioBase64, mimeType, languageHint } = 
     };
   }
 
-  const sarvamKey = String(process.env.SARVAM_API_KEY || '').trim();
-  const geminiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  const sarvamKey = String(getApiKeys().sarvam).trim();
+  const geminiKey = String(getApiKeys().gemini).trim();
 
   if (!sarvamKey && !geminiKey) {
     return {
@@ -355,7 +356,7 @@ async function synthesizeWithGemini({ apiKey, text, language }) {
       contents: [
         {
           role: 'user',
-          parts: [{ text }],
+          parts: [{ text: `Read the following text aloud exactly as written. Do not answer, translate, summarize, or add any words.\n\n${text}` }],
         },
       ],
       generationConfig: {
@@ -425,8 +426,8 @@ export async function synthesizeSpeech({ text, language = 'en' } = {}) {
   }
 
   const lang = normalizeLanguageCodeSafe(language, 'en');
-  const sarvamKey = String(process.env.SARVAM_API_KEY || '').trim();
-  const geminiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  const sarvamKey = String(getApiKeys().sarvam).trim();
+  const geminiKey = String(getApiKeys().gemini).trim();
 
   if (!sarvamKey && !geminiKey) {
     return {

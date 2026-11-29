@@ -425,7 +425,7 @@ export default function DashboardScreen() {
                   return (
                     <article
                       key={order.id}
-                      className="rounded-3xl border border-[#1E1612]/15 bg-[#FFFDF9] p-4 shadow-sm"
+                      className="order-card rounded-3xl border border-[#1E1612]/15 bg-[#FFFDF9] p-4 shadow-sm"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E1612]/10 pb-3">
                         <div className="flex flex-wrap items-center gap-2">

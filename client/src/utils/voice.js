@@ -285,6 +285,29 @@ export function stopSpeaking() {
   }
 }
 
+export function pauseSpeaking() {
+  if (activeAudio && !activeAudio.paused) {
+    activeAudio.pause();
+    return true;
+  }
+  if (supportsWebSpeechSynthesis() && window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+    window.speechSynthesis.pause();
+    return true;
+  }
+  return false;
+}
+
+export async function resumeSpeaking() {
+  if (activeAudio && activeAudio.paused) {
+    try { await activeAudio.play(); return true; } catch { return false; }
+  }
+  if (supportsWebSpeechSynthesis() && window.speechSynthesis.paused) {
+    window.speechSynthesis.resume();
+    return true;
+  }
+  return false;
+}
+
 function selectVoiceForLanguage(bcp47) {
   if (!supportsWebSpeechSynthesis()) return null;
   const voices = window.speechSynthesis.getVoices() || [];
