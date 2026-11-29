@@ -16,6 +16,7 @@ import {
   Sparkles,
   Pause,
   Play,
+  Send,
 } from 'lucide-react';
 import {
   fetchBootstrap,
@@ -117,6 +118,7 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
   const [menu, setMenu] = useState([]);
   const [activeLang, setActiveLang] = useState('en');
   const [suggestionLanguage, setSuggestionLanguage] = useState(null);
+  const [chatDraft, setChatDraft] = useState('');
   const [dietaryPrefs, setDietaryPrefs] = useState({
     vegetarian: false,
     vegan: false,
@@ -1405,6 +1407,26 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
                 })}
                 <div ref={messagesEndRef} />
               </div>
+              <form className="flex items-center gap-2 border-t border-[#1E1612]/10 pt-3" onSubmit={(event) => {
+                event.preventDefault();
+                const text = chatDraft.trim();
+                if (!text || micState === 'processing' || micState === 'listening') return;
+                setChatDraft('');
+                handleSendMessage(text, activeLang);
+              }}>
+                <input
+                  type="text"
+                  value={chatDraft}
+                  onChange={(event) => setChatDraft(event.target.value)}
+                  placeholder="Ask about dishes or your order…"
+                  aria-label="Type a message to the dining assistant"
+                  disabled={micState === 'processing' || micState === 'listening'}
+                  className="min-h-12 min-w-0 flex-1 rounded-2xl border border-[#1E1612]/20 bg-white px-4 text-sm text-[#1E1612] placeholder:text-[#6B574B] disabled:opacity-60"
+                />
+                <button type="submit" disabled={!chatDraft.trim() || micState === 'processing' || micState === 'listening'} aria-label="Send chat message" className="inline-flex min-h-12 min-w-12 items-center justify-center gap-2 rounded-2xl bg-[#C2410C] px-4 text-sm font-bold text-white hover:bg-[#9A3412] disabled:opacity-50">
+                  <Send className="h-4 w-4" /><span className="hidden sm:inline">Send</span>
+                </button>
+              </form>
             </section>
           </div>
         )}
