@@ -25,13 +25,13 @@ export default function MicHero({
   };
 
   return (
-    <div className="rounded-3xl border border-[#D97706]/30 bg-[#1E1612] px-4 py-4 text-[#FAF5EE] shadow-xl">
+    <div className="voice-panel rounded-3xl border border-[#D97706]/30 bg-[#1E1612] px-4 py-4 text-[#FAF5EE] shadow-xl">
       {/* Sample Quick Phrases */}
       <div className="mb-3">
         <div className="mb-1.5 flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-[#FBBF24]">
             <Sparkles className="h-3.5 w-3.5" />
-            Quick Try Phrases
+            Need inspiration? Try asking
           </span>
           {sttModeLabel && (
             <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-[#E7D8C9]">
@@ -92,7 +92,7 @@ export default function MicHero({
           </button>
         </div>
 
-        <div className="mt-2.5 flex min-h-6 items-center gap-2 text-center">
+        <div className="mt-2.5 flex min-h-6 items-center gap-2 text-center" role="status" aria-live="polite">
           {(micState === 'listening' || micState === 'speaking') && (
             <span className="inline-flex h-4 items-center gap-1" aria-hidden="true">
               <span className="animate-voice-bar h-3.5 w-1 rounded-full bg-[#FBBF24]" />

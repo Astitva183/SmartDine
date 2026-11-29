@@ -88,10 +88,20 @@ export default function LauncherScreen() {
       </header>
 
       <main className="mx-auto grid max-w-5xl gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12 lg:py-8">
+        <section className="welcome-banner lg:col-span-12" aria-label="Welcome to Namma Mane Tiffins">
+          <div className="welcome-banner__copy">
+            <p className="welcome-banner__eyebrow">NAMASKARA · WELCOME</p>
+            <h2 className="font-display">A little taste of home,<br />in your language.</h2>
+            <p>Discover Karnataka’s favourite dishes, ask us anything, and order at your own pace.</p>
+          </div>
+          <div className="welcome-banner__image" role="img" aria-label="A freshly prepared masala dosa" />
+        </section>
         {/* Left column: Restaurant + Table Selector + Simulated QR */}
         <section className="space-y-5 rounded-3xl border border-[#1E1612]/10 bg-[#FFFDF9] p-5 shadow-lg lg:col-span-7 sm:p-6">
           {/* Runtime AI / Voice Capability Status Banner */}
           {health && (
+            <details className="connection-details">
+              <summary>Connection details</summary>
             <div
               role="status"
               className={`flex items-center gap-2.5 rounded-2xl border px-3.5 py-2.5 text-xs font-bold ${
@@ -107,6 +117,7 @@ export default function LauncherScreen() {
                   : 'Cloud AI/Voice key not set — running Built-in Multilingual NLU & Browser Voice'}
               </span>
             </div>
+            </details>
           )}
 
           {/* Restaurant selector */}
@@ -192,8 +203,7 @@ export default function LauncherScreen() {
                   Start Ordering at Table {selectedTable}
                 </h2>
                 <p className="mt-1 text-sm text-[#4A3B32]">
-                  Opens the voice-first multilingual assistant with live cart sync and
-                  kitchen tracking.
+                  Speak, explore the menu, and enjoy something delicious.
                 </p>
               </div>
 
@@ -203,7 +213,7 @@ export default function LauncherScreen() {
                 className="inline-flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#D97706] to-[#C2410C] px-5 py-3 text-base font-extrabold text-white shadow-lg transition hover:brightness-105 active:scale-[0.99]"
               >
                 <Mic className="h-5 w-5" />
-                <span>Scan QR &amp; Open Table Assistant</span>
+                <span>Scan QR &amp; start ordering</span>
                 <ArrowRight className="h-5 w-5" />
               </button>
 

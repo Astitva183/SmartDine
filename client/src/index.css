@@ -97,3 +97,93 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* A quiet, textile-inspired frame shared by the dining and kitchen screens. */
+body {
+  background: #faf5ee;
+  background-image: radial-gradient(#a65a3210 0.8px, transparent 0.8px);
+  background-size: 12px 12px;
+}
+
+#root > div { background-color: transparent; }
+header { position: relative; }
+header::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -4px;
+  height: 4px;
+  background: repeating-linear-gradient(90deg, #b85a37 0 14px, #d4a653 14px 28px, #567247 28px 42px, #e7d5b6 42px 56px);
+}
+button, select, input { font: inherit; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+  outline: 3px solid #c66a32;
+  outline-offset: 3px;
+}
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+
+.welcome-banner {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  overflow: hidden;
+  min-height: 240px;
+  border: 1px solid #d9c7ad;
+  border-radius: 1.5rem;
+  background: #ece0cd;
+  box-shadow: 0 12px 30px #4b2c1712;
+}
+.welcome-banner__copy {
+  align-self: center;
+  padding: clamp(1.5rem, 4vw, 3rem);
+}
+.welcome-banner__eyebrow {
+  color: #9b4729;
+  font-size: .7rem;
+  font-weight: 800;
+  letter-spacing: .18em;
+}
+.welcome-banner h2 {
+  margin: .65rem 0;
+  color: #312018;
+  font-size: clamp(2rem, 4vw, 3.4rem);
+  line-height: 1.08;
+  letter-spacing: -.035em;
+}
+.welcome-banner__copy > p:last-child { max-width: 29rem; color: #59483a; line-height: 1.6; }
+.welcome-banner__image {
+  min-height: 220px;
+  background: linear-gradient(90deg, #ece0cd 0%, transparent 32%), url('/dishes/masala-dosa.jpg') center / cover;
+}
+.connection-details { color: #6b574b; font-size: .75rem; }
+.connection-details summary { cursor: pointer; padding: .35rem 0; font-weight: 700; }
+.connection-details > div { margin-top: .5rem; }
+.voice-panel {
+  position: relative;
+  overflow: hidden;
+  background-image: radial-gradient(circle at 50% 50%, #684229 0, transparent 60%);
+  box-shadow: 0 12px 28px #4b2c1726, inset 0 1px #f1d39a40;
+}
+.voice-panel::before {
+  content: '✧  ·  ✧  ·  ✧';
+  display: block;
+  margin-bottom: .65rem;
+  color: #d6aa6c;
+  text-align: center;
+  letter-spacing: .35em;
+  font-size: .7rem;
+}
+.dish-image-fallback {
+  display: grid;
+  min-height: 4rem;
+  place-items: center;
+  background: #eadcc7;
+  color: #a86a43;
+  font-size: 1.5rem;
+}
+@media (max-width: 600px) {
+  .welcome-banner { grid-template-columns: 1fr; }
+  .welcome-banner__image { min-height: 145px; background-image: linear-gradient(180deg, #ece0cd 0%, transparent 45%), url('/dishes/masala-dosa.jpg'); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
+}

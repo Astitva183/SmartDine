@@ -16,7 +16,7 @@ export default function DishImage({
   }, [src]);
 
   if (!src || failed) {
-    return null;
+    return <div className={`dish-image-fallback ${wrapperClassName}`} role="img" aria-label={alt || 'Dish image unavailable'}><span aria-hidden="true">✽</span></div>;
   }
 
   return (
