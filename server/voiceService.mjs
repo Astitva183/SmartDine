@@ -137,9 +137,10 @@ async function transcribeWithGeminiModel({ model, apiKey, base64, mimeType, lang
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
   const prompt = [
-    'Transcribe this restaurant customer audio accurately.',
+    'Transcribe only words that are actually audible in this restaurant customer audio. Do not answer the customer, translate, complete a sentence, or invent speech from background noise.',
     'Supported customer languages: English (en), Hindi (hi), Kannada (kn), Tamil (ta), Telugu (te).',
-    'Preserve Indian dish names accurately (e.g., Bisi Bele Bath, Masala Dosa, Ragi Mudde, Donne Biryani, Filter Coffee, Kori Rotti).',
+    'Keep the original language, script and code-mixed words. Preserve dish names only if they were actually spoken; never insert an example dish.',
+    'If speech is absent or unintelligible, return an empty transcript.',
     `Optional language hint: ${languageHint || 'auto'}.`,
     'Return ONLY strict JSON: {"transcript":"<spoken text>","language":"<en|hi|kn|ta|te>"}.',
   ].join(' ');
@@ -345,6 +346,7 @@ async function synthesizeWithSarvam({ apiKey, text, language }) {
 }
 
 async function synthesizeWithGemini({ apiKey, text, language }) {
+  const languageName = { en: 'English', hi: 'Hindi', kn: 'Kannada', ta: 'Tamil', te: 'Telugu' }[language] || 'English';
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TTS_MODEL}:generateContent`;
   const response = await fetch(endpoint, {
     method: 'POST',
@@ -356,7 +358,7 @@ async function synthesizeWithGemini({ apiKey, text, language }) {
       contents: [
         {
           role: 'user',
-          parts: [{ text: `Read the following text aloud exactly as written. Do not answer, translate, summarize, or add any words.\n\n${text}` }],
+          parts: [{ text: `Read the following ${languageName} text aloud exactly as written, using ${languageName} pronunciation. Do not answer, translate, summarize, or add any words.\n\n${text}` }],
         },
       ],
       generationConfig: {

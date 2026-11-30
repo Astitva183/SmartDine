@@ -345,6 +345,12 @@ function speakWithWebSpeech({ text, language, token, isAutoWelcome, onStart, onE
     utterance.pitch = 1;
 
     const matchedVoice = selectVoiceForLanguage(bcp47);
+    const availableVoices = window.speechSynthesis.getVoices() || [];
+    if (!matchedVoice && availableVoices.length > 0 && language !== 'en') {
+      onEnd?.();
+      resolve({ ok: false, mode: 'web_speech', missingVoice: true });
+      return;
+    }
     if (matchedVoice) {
       utterance.voice = matchedVoice;
     }

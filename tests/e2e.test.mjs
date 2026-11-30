@@ -184,6 +184,19 @@ after(async () => {
 });
 
 describe('Namma Mane Tiffins Full-Stack E2E Verification', () => {
+  it('requests verbatim transcription of open-ended speech without inserting menu examples', async () => {
+    setRuntimeKeys({ gemini: 'test-key', sarvam: '' });
+    let prompt = '';
+    globalThis.fetch = async (url, init) => {
+      if (String(url).startsWith(baseUrl)) return originalFetch(url, init);
+      prompt = JSON.parse(init.body).contents[0].parts[0].text;
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ transcript: 'Can you suggest something light?', language: 'en' }) }] } }] }), { status: 200 });
+    };
+    const result = await apiJson('/api/voice/stt', { method: 'POST', body: { audioBase64: 'YXVkaW8=', mimeType: 'audio/webm', languageHint: 'en' } });
+    assert.equal(result.body.transcript, 'Can you suggest something light?');
+    assert.match(prompt, /only words that are actually audible/i);
+    assert.match(prompt, /never insert an example dish/i);
+  });
   it('asks Gemini speech to read the displayed Tamil message verbatim', async () => {
     setRuntimeKeys({ gemini: 'test-key', sarvam: '' });
     const tamil = 'வணக்கம்! நம்ம மனே டிஃபின்ஸுக்கு வரவேற்கிறோம்.';
@@ -196,6 +209,7 @@ describe('Namma Mane Tiffins Full-Stack E2E Verification', () => {
     const result = await apiJson('/api/voice/tts', { method: 'POST', body: { text: tamil, language: 'ta' } });
     assert.equal(result.body.provider, 'gemini');
     assert.match(prompt, /exactly as written/i);
+    assert.match(prompt, /Tamil pronunciation/);
     assert.ok(prompt.endsWith(tamil));
   });
   it('serves health, bootstrap, 20 menu dishes, SPA routes, and clean 404 JSON', async () => {

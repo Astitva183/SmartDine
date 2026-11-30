@@ -119,6 +119,7 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
   const [activeLang, setActiveLang] = useState('en');
   const [suggestionLanguage, setSuggestionLanguage] = useState(null);
   const [chatDraft, setChatDraft] = useState('');
+  const [voiceDraft, setVoiceDraft] = useState(null);
   const [dietaryPrefs, setDietaryPrefs] = useState({
     vegetarian: false,
     vegan: false,
@@ -206,6 +207,9 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
 
       if (isAutoWelcome && result?.blocked) {
         setAutoplayBlocked(true);
+      }
+      if (result?.missingVoice) {
+        setVoiceNotice(`Browser voice for ${getLanguageMeta(lang).nativeName} is unavailable. Check your cloud voice connection or install a matching device voice.`);
       }
     },
     []
@@ -624,7 +628,8 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
       setInterimTranscript('');
 
       if (transcript) {
-        await handleSendMessage(transcript, activeLang);
+        setVoiceDraft({ text: transcript, language: activeLang });
+        setMicState('idle');
       } else {
         setMicState('idle');
         setVoiceNotice('Did not hear speech — tap mic to try again or type below.');
@@ -642,7 +647,7 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
         setVoiceNotice('Speech recognition unavailable — please type below or tap a phrase.');
       }
     }
-  }, [activeLang, handleSendMessage]);
+  }, [activeLang]);
 
   const handleMicClick = async () => {
     markUserInteraction();
@@ -676,7 +681,8 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
           });
           const transcript = (stt?.transcript || stt?.text || '').trim();
           if (stt?.ok && transcript) {
-            await handleSendMessage(transcript, stt.language || activeLang);
+            setVoiceDraft({ text: transcript, language: stt.language || activeLang });
+            setMicState('idle');
             return;
           }
           if (stt?.fallback === 'web_speech' && supportsWebSpeechRecognition()) {
@@ -697,6 +703,8 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
     }
 
     if (micState !== 'idle') return;
+
+    setVoiceDraft(null);
 
     const useCloudStt =
       isCloudSttEnabled(capabilities) && supportsMediaRecorder();
@@ -1187,6 +1195,25 @@ export default function CustomerScreen({ tableId = '1', activeTab = 'assistant' 
               onMicClick={handleMicClick}
               onSubmitText={handleSendMessage}
             />
+
+            {voiceDraft && (
+              <form className="animate-sheet-up rounded-2xl border border-[#D97706]/40 bg-[#FFFDF9] p-4 shadow-sm" onSubmit={(event) => {
+                event.preventDefault();
+                const text = voiceDraft.text.trim();
+                if (!text || micState !== 'idle') return;
+                const language = voiceDraft.language;
+                setVoiceDraft(null);
+                handleSendMessage(text, language);
+              }}>
+                <label htmlFor="voice-review" className="text-sm font-bold text-[#1E1612]">Is this what you said?</label>
+                <p className="mt-1 text-xs text-[#6B574B]">Edit anything the microphone misheard before sending.</p>
+                <textarea id="voice-review" rows={2} value={voiceDraft.text} onChange={(event) => setVoiceDraft({ ...voiceDraft, text: event.target.value })} className="mt-2 w-full rounded-xl border border-[#1E1612]/25 bg-white p-3 text-base text-[#1E1612]" />
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button type="submit" disabled={!voiceDraft.text.trim() || micState !== 'idle'} className="min-h-12 rounded-xl bg-[#C2410C] px-4 text-sm font-bold text-white disabled:opacity-50">Send message</button>
+                  <button type="button" onClick={() => setVoiceDraft(null)} className="min-h-12 rounded-xl border border-[#1E1612]/20 px-4 text-sm font-bold">Discard</button>
+                </div>
+              </form>
+            )}
 
             {/* Conversation Transcript */}
             <section
