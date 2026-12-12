@@ -1,19 +1,10 @@
-import {
-  ChefHat,
-  ClipboardList,
-  RefreshCw,
-  UtensilsCrossed,
-  Volume2,
-  VolumeX,
-  Wifi,
-  WifiOff,
-} from 'lucide-react';
+import { House, RefreshCw, Volume2, VolumeX } from 'lucide-react';
+import { motion } from 'motion/react';
 import { Link } from 'react-router-dom';
-import { SMARTDINE_CONFIG } from '@smartdine/shared';
+import { SD_MOTION } from '../../design-system/tokens';
 import type { RealtimeConnectionStatus } from '../../lib/realtime';
 import type { ChefTab } from '../../types/chef';
-import { Badge } from '../ui/Badge';
-import { Button } from '../ui/Button';
+import { TypewriterText } from '../ui/MotionPrimitives';
 
 interface ChefHeaderProps {
   activeTab: ChefTab;
@@ -36,104 +27,107 @@ export function ChefHeader({
   connectionStatus,
   onRefresh,
 }: ChefHeaderProps) {
-  const statusBadge = (() => {
-    switch (connectionStatus) {
-      case 'connected':
-        return { tone: 'sage' as const, label: 'Live Sync', Icon: Wifi };
-      case 'offline':
-        return { tone: 'brick' as const, label: 'Offline', Icon: WifiOff };
-      default:
-        return { tone: 'terracotta' as const, label: 'Connecting…', Icon: RefreshCw };
-    }
-  })();
+  const conn =
+    connectionStatus === 'connected'
+      ? { label: 'Live', dot: 'bg-[#4CC27E]', pulse: true }
+      : connectionStatus === 'offline'
+        ? { label: 'Offline', dot: 'bg-kumkum', pulse: false }
+        : { label: 'Connecting', dot: 'bg-turmeric', pulse: true };
+
+  const tabs: Array<{ id: ChefTab; label: string; meta: string }> = [
+    { id: 'tickets', label: 'Tickets', meta: String(activeTicketCount) },
+    {
+      id: 'menu',
+      label: 'Menu',
+      meta: unavailableMenuCount > 0 ? `${unavailableMenuCount} off` : 'all on',
+    },
+  ];
 
   return (
-    <header className="sticky top-0 z-20 border-b border-[#4F4B42] bg-[#24231F]/95 px-6 py-4 backdrop-blur">
-      <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-4">
-        {/* Brand & Title */}
-        <div className="flex items-center gap-3.5">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#D97745] text-[#24231F] shadow-sm">
-            <ChefHat className="h-6 w-6" aria-hidden="true" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h1 className="text-xl font-extrabold tracking-tight text-[#F5F0E7]">
-                {SMARTDINE_CONFIG.restaurantName} · Kitchen
-              </h1>
-              <Badge tone={statusBadge.tone}>
-                <statusBadge.Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{statusBadge.label}</span>
-              </Badge>
-            </div>
-            <p className="text-xs font-medium text-[#C8C1B4]">
-              Touch / mouse display · Oldest tickets first
-            </p>
-          </div>
+    <header className="glass-bar-dark sticky top-0 z-30">
+      <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-x-6 gap-y-3 px-6 py-4">
+        <div className="flex items-baseline gap-4">
+          <h1 className="font-wide text-[2rem] leading-none font-bold text-chalk">
+            <TypewriterText text="Kitchen" speedMs={35} cursorClassName="bg-turmeric" />
+          </h1>
+          <p className="font-kannada text-lg text-chalk-muted" lang="kn">
+            ನಮ್ಮ ದರ್ಶಿನಿ
+          </p>
+          <span className="inline-flex items-center gap-2 text-chalk-muted">
+            <span className="relative flex h-2.5 w-2.5">
+              {conn.pulse && (
+                <span
+                  className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-60 ${conn.dot}`}
+                  style={{ animationDuration: '2.4s' }}
+                />
+              )}
+              <span className={`relative inline-flex h-2.5 w-2.5 rounded-full ${conn.dot}`} />
+            </span>
+            {conn.label}
+          </span>
         </div>
 
-        {/* Center Tabs: Tickets | Menu */}
-        <nav
-          aria-label="Chef workspace tabs"
-          className="flex items-center gap-2 rounded-2xl border border-[#4F4B42] bg-[#33312B] p-1.5"
-        >
-          <button
-            type="button"
-            onClick={() => onSelectTab('tickets')}
-            aria-current={activeTab === 'tickets' ? 'page' : undefined}
-            className={`inline-flex min-h-12 items-center gap-2 rounded-xl px-5 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D97745] ${
-              activeTab === 'tickets'
-                ? 'bg-[#D97745] text-[#24231F]'
-                : 'text-[#F5F0E7] hover:bg-[#3D3A33]'
-            }`}
-          >
-            <ClipboardList className="h-4 w-4" aria-hidden="true" />
-            <span>Tickets ({activeTicketCount})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onSelectTab('menu')}
-            aria-current={activeTab === 'menu' ? 'page' : undefined}
-            className={`inline-flex min-h-12 items-center gap-2 rounded-xl px-5 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D97745] ${
-              activeTab === 'menu'
-                ? 'bg-[#D97745] text-[#24231F]'
-                : 'text-[#F5F0E7] hover:bg-[#3D3A33]'
-            }`}
-          >
-            <UtensilsCrossed className="h-4 w-4" aria-hidden="true" />
-            <span>
-              Menu{unavailableMenuCount > 0 ? ` (${unavailableMenuCount} off)` : ''}
-            </span>
-          </button>
+        <nav aria-label="Chef workspace tabs" className="glass-track-dark flex items-center gap-1 rounded-2xl p-1">
+          {tabs.map((tab) => {
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => onSelectTab(tab.id)}
+                aria-current={selected ? 'page' : undefined}
+                className={`relative inline-flex min-h-12 items-center gap-2.5 rounded-xl px-5 text-lg font-semibold transition-colors ${
+                  selected ? 'text-ink' : 'text-chalk-muted hover:text-chalk'
+                }`}
+              >
+                {selected && (
+                  <motion.span
+                    layoutId="sd-chef-tab"
+                    transition={SD_MOTION.spring}
+                    className="glass-pill absolute inset-0 rounded-xl"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative">{tab.label}</span>
+                <span className={`relative tnum text-base ${selected ? 'text-ink-3' : 'text-chalk-muted/80'}`}>
+                  {tab.meta}
+                </span>
+              </button>
+            );
+          })}
         </nav>
 
-        {/* Right Controls: Refresh, Sound Mute, Home */}
-        <div className="flex items-center gap-2.5">
-          <Button variant="secondary" onClick={onRefresh}>
-            <RefreshCw className="h-4 w-4 text-[#D97745]" aria-hidden="true" />
-            <span>Sync</span>
-          </Button>
-
+        <div className="flex items-center gap-1.5">
+          <motion.button
+            type="button"
+            onClick={onRefresh}
+            whileTap={{ rotate: 180, scale: 0.92 }}
+            transition={SD_MOTION.spring}
+            className="inline-flex min-h-12 items-center gap-2 rounded-xl px-4 font-medium text-chalk hover:bg-black/20"
+          >
+            <RefreshCw className="h-5 w-5" aria-hidden="true" />
+            Sync
+          </motion.button>
           <button
             type="button"
             onClick={onToggleMute}
             aria-label={isMuted ? 'Unmute ticket chime' : 'Mute ticket chime'}
             aria-pressed={isMuted}
-            title={isMuted ? 'Chime muted' : 'Chime enabled'}
-            className="inline-flex h-12 w-12 items-center justify-center rounded-xl border border-[#4F4B42] bg-[#33312B] text-[#F5F0E7] hover:bg-[#3D3A33] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D97745]"
+            title={isMuted ? 'Chime is muted' : 'Chime plays for new tickets'}
+            className="inline-flex h-12 w-12 items-center justify-center rounded-xl text-chalk hover:bg-black/20"
           >
             {isMuted ? (
-              <VolumeX className="h-5 w-5 text-[#C8C1B4]" aria-hidden="true" />
+              <VolumeX className="h-5 w-5 text-chalk-muted" aria-hidden="true" />
             ) : (
-              <Volume2 className="h-5 w-5 text-[#D97745]" aria-hidden="true" />
+              <Volume2 className="h-5 w-5" aria-hidden="true" />
             )}
           </button>
-
           <Link
             to="/"
-            className="inline-flex min-h-12 items-center rounded-xl border border-[#4F4B42] px-4 text-sm font-semibold text-[#C8C1B4] hover:bg-[#33312B] hover:text-[#F5F0E7]"
+            aria-label="Back to home"
+            className="inline-flex h-12 w-12 items-center justify-center rounded-xl text-chalk hover:bg-black/20"
           >
-            Home
+            <House className="h-5 w-5" aria-hidden="true" />
           </Link>
         </div>
       </div>

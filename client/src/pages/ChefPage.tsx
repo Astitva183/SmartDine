@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { KitchenSteamBackdrop } from '../components/ui/Backdrops';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, ClipboardCheck, RefreshCw } from 'lucide-react';
 import type { MenuItem, TicketEvent, TicketItemStatus, TicketWithItems } from '@smartdine/shared';
@@ -17,9 +18,14 @@ import { TicketCard } from '../components/chef/TicketCard';
 import { ChefMenuTab } from '../components/chef/ChefMenuTab';
 import { PrintTicketModal } from '../components/chef/PrintTicketModal';
 import { Button } from '../components/ui/Button';
-import { Card } from '../components/ui/Card';
 import { Notification, type NotificationTone } from '../components/ui/Notification';
 import { SkeletonBlock } from '../components/ui/Skeleton';
+import {
+  AmbientAura,
+  ScrollPop,
+  SignalFlowTrack,
+  TypewriterText,
+} from '../components/ui/MotionPrimitives';
 
 interface ChefBanner {
   id: string;
@@ -76,15 +82,20 @@ export function ChefPage() {
   const [ticketFilter, setTicketFilter] = useState<'all' | 'pending' | 'preparing' | 'ready' | 'changed'>('all');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [isMuted, setIsMuted] = useState<boolean>(false);
-  const [printTicket, setPrintTicket] = useState<ChefTicket | null>(null);
+  const [printTicketId, setPrintTicketId] = useState<string | null>(null);
   const [banner, setBanner] = useState<ChefBanner | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [busyItemIds, setBusyItemIds] = useState<Set<string>>(() => new Set());
+  const [busyTicketIds, setBusyTicketIds] = useState<Set<string>>(() => new Set());
+  const [busyMenuIds, setBusyMenuIds] = useState<Set<string>>(() => new Set());
 
   const seenTicketIdsRef = useRef<Set<string>>(new Set());
   const initialSyncedRef = useRef<boolean>(false);
   const isMutedRef = useRef<boolean>(isMuted);
   const latestTicketsRef = useRef<TicketWithItems[]>([]);
   const latestMenuByIdRef = useRef<Map<string, MenuItem>>(new Map());
+  const recentStartedAtRef = useRef<Map<string, number>>(new Map());
+  const busyIdsRef = useRef<Set<string>>(new Set());
   isMutedRef.current = isMuted;
 
   const handleTicketEvent = useCallback((event: TicketEvent) => {
@@ -95,14 +106,15 @@ export function ChefPage() {
       ? latestMenuByIdRef.current.get(item.menu_item_id)?.name ?? item.menu_item_id
       : 'an active item';
 
+    recentStartedAtRef.current.set(event.ticket_id, Date.now());
     playKitchenChime(isMutedRef.current);
     setBanner({
-      id: `started-${event.id}`,
-      tone: 'brick',
+      id: `started-${event.ticket_id}`,
+      tone: 'kumkum',
       title: ticket
-        ? `Urgent: Waiter edited STARTED item on Table ${ticket.table_number}`
-        : 'Urgent: Waiter edited a STARTED item',
-      description: `${dishName} was already Preparing — tap "Got it" or "Can't do".`,
+        ? `Table ${ticket.table_number} changed a dish you already started`
+        : 'A waiter changed a dish you already started',
+      description: `${dishName} was being prepared. Tap "Got it" or "Can't do" on the ticket.`,
     });
   }, []);
 
@@ -123,14 +135,13 @@ export function ChefPage() {
           playKitchenChime(isMutedRef.current);
           setBanner({
             id: `new-${ticket.id}`,
-            tone: 'sage',
-            title: `New ticket: Table ${ticket.table_number}`,
-            description: `Waiter ${ticket.waiter_name} · ${ticket.items.length} items`,
+            tone: 'leaf',
+            title: `New ticket for table ${ticket.table_number}`,
+            description: `${ticket.items.length} ${ticket.items.length === 1 ? 'item' : 'items'} from ${ticket.waiter_name}`,
           });
         } else {
           const prev = prevById.get(ticket.id);
           if (prev && ticket.revision > prev.revision) {
-            playKitchenChime(isMutedRef.current);
             const prevItemsMap = new Map(prev.items.map((i) => [i.id, i]));
             const touchedStartedItem = ticket.items.find((item) => {
               const oldItem = prevItemsMap.get(item.id);
@@ -144,23 +155,29 @@ export function ChefPage() {
             });
 
             if (touchedStartedItem) {
+              const recentAt = recentStartedAtRef.current.get(ticket.id) ?? 0;
+              if (Date.now() - recentAt > 3000) {
+                playKitchenChime(isMutedRef.current);
+              }
+              recentStartedAtRef.current.delete(ticket.id);
               const dishName =
                 latestMenuByIdRef.current.get(touchedStartedItem.menu_item_id)?.name ??
                 touchedStartedItem.menu_item_id;
               setBanner({
-                id: `started-rev-${ticket.id}-${ticket.revision}`,
-                tone: 'brick',
-                title: `Table ${ticket.table_number}: Waiter asked about STARTED ${dishName}`,
+                id: `started-${ticket.id}`,
+                tone: 'kumkum',
+                title: `Table ${ticket.table_number} changed ${dishName}, which you already started`,
                 description:
                   touchedStartedItem.change_note ??
-                  'Tap "Got it", "Acknowledge Removal", or "Can\'t do".',
+                  'Tap "Got it", "Acknowledge removal", or "Can\'t do" on the ticket.',
               });
             } else {
+              playKitchenChime(isMutedRef.current);
               setBanner({
                 id: `rev-${ticket.id}-${ticket.revision}`,
-                tone: 'terracotta',
-                title: `Table ${ticket.table_number} updated (Rev ${ticket.revision})`,
-                description: 'Check NEW / CHANGED / REMOVED item badges.',
+                tone: 'turmeric',
+                title: `Table ${ticket.table_number} sent an update (rev ${ticket.revision})`,
+                description: 'Look for the New, Changed and Removed marks on the ticket.',
               });
             }
           }
@@ -177,8 +194,8 @@ export function ChefPage() {
     error,
     connectionStatus,
     reload,
-    refreshTickets,
     applyTicketLocally,
+    removeTicketLocally,
     applyMenuLocally,
   } = useRealtimeSync({
     channelName: 'smartdine-chef',
@@ -214,6 +231,9 @@ export function ChefPage() {
     [menu]
   );
 
+  const hasCookableItems = (t: ChefTicket) =>
+    t.items.some((i) => i.itemStatus !== 'removed' && i.itemStatus !== 'cannot_make');
+
   const dashboardCounts = useMemo(() => {
     let pending = 0;
     let preparing = 0;
@@ -225,7 +245,7 @@ export function ChefPage() {
         ready += 1;
       } else if (t.items.some((i) => i.itemStatus === 'preparing')) {
         preparing += 1;
-      } else {
+      } else if (hasCookableItems(t)) {
         pending += 1;
       }
       if (t.hasUnacknowledgedChanges || t.revision > 1) {
@@ -246,7 +266,10 @@ export function ChefPage() {
     switch (ticketFilter) {
       case 'pending':
         return orderedTickets.filter(
-          (t) => t.status !== 'ready' && !t.items.some((i) => i.itemStatus === 'preparing')
+          (t) =>
+            t.status !== 'ready' &&
+            !t.items.some((i) => i.itemStatus === 'preparing') &&
+            hasCookableItems(t)
         );
       case 'preparing':
         return orderedTickets.filter(
@@ -261,102 +284,163 @@ export function ChefPage() {
     }
   }, [orderedTickets, ticketFilter]);
 
+  const printTicket = useMemo(
+    () => (printTicketId ? orderedTickets.find((t) => t.id === printTicketId) ?? null : null),
+    [orderedTickets, printTicketId]
+  );
+
+  const withBusySet = async (
+    setter: React.Dispatch<React.SetStateAction<Set<string>>>,
+    kind: string,
+    id: string,
+    fn: () => Promise<void>
+  ) => {
+    const lockKey = `${kind}:${id}`;
+    if (busyIdsRef.current.has(lockKey)) return;
+    busyIdsRef.current.add(lockKey);
+    setter((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+    try {
+      await fn();
+    } finally {
+      busyIdsRef.current.delete(lockKey);
+      setter((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+  };
+
   const handleUpdateItemStatus = async (
     ticketId: string,
     itemId: string,
     nextStatus: TicketItemStatus
   ) => {
-    setActionError(null);
-    try {
-      const updated = await updateTicketItemStatus(ticketId, itemId, {
-        item_status: nextStatus,
-      });
-      applyTicketLocally(updated);
-
-      if (nextStatus === 'cannot_make') {
-        setBanner({
-          id: String(Date.now()),
-          tone: 'brick',
-          title: 'Marked "Can\'t do" — Waiter alerted',
-          description: 'You can also mark the dish unavailable for everyone below the item.',
+    await withBusySet(setBusyItemIds, 'item', itemId, async () => {
+      setActionError(null);
+      try {
+        const updated = await updateTicketItemStatus(ticketId, itemId, {
+          item_status: nextStatus,
         });
+        applyTicketLocally(updated);
+
+        if (nextStatus === 'cannot_make') {
+          setBanner({
+            id: String(Date.now()),
+            tone: 'kumkum',
+            title: 'Marked "Can\'t do". The waiter has been told.',
+            description: 'To stop new orders for it, mark it unavailable for everyone on the ticket.',
+          });
+        }
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : "That change didn't save. Try again.");
       }
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to update item status');
-    }
+    });
   };
 
   const handleAcknowledgeRemoval = async (ticketId: string, itemId: string) => {
-    setActionError(null);
-    try {
-      const updated = await updateTicketItemStatus(ticketId, itemId, {
-        item_status: 'removed',
-        acknowledge_removal: true,
-      });
-      applyTicketLocally(updated);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to acknowledge removal');
-    }
+    await withBusySet(setBusyItemIds, 'item', itemId, async () => {
+      setActionError(null);
+      try {
+        const updated = await updateTicketItemStatus(ticketId, itemId, {
+          item_status: 'removed',
+          acknowledge_removal: true,
+        });
+        applyTicketLocally(updated);
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : "The removal wasn't acknowledged. Try again.");
+      }
+    });
   };
 
   const handleMarkUnavailableForAll = async (menuItemId: string) => {
-    setActionError(null);
-    try {
-      const updatedItem = await updateMenuAvailability(menuItemId, false);
-      applyMenuLocally(updatedItem);
-      setBanner({
-        id: String(Date.now()),
-        tone: 'terracotta',
-        title: `${updatedItem.name} marked unavailable for everyone`,
-        description: 'Waiter phones and the Menu tab updated via Supabase Realtime.',
-      });
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to update menu availability');
-    }
+    await withBusySet(setBusyMenuIds, 'menu', menuItemId, async () => {
+      setActionError(null);
+      try {
+        const updatedItem = await updateMenuAvailability(menuItemId, false);
+        applyMenuLocally(updatedItem);
+        setBanner({
+          id: String(Date.now()),
+          tone: 'turmeric',
+          title: `${updatedItem.name} is now off for everyone`,
+          description: 'Waiter phones have been updated.',
+        });
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : "The menu didn't update. Try again.");
+      }
+    });
   };
 
   const handleToggleMenuAvailability = async (menuItemId: string) => {
-    setActionError(null);
     const target = menuById.get(menuItemId);
     if (!target) return;
 
-    try {
-      const updatedItem = await updateMenuAvailability(menuItemId, !target.available);
-      applyMenuLocally(updatedItem);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to toggle availability');
-    }
+    await withBusySet(setBusyMenuIds, 'menu', menuItemId, async () => {
+      setActionError(null);
+      try {
+        const updatedItem = await updateMenuAvailability(menuItemId, !target.available);
+        applyMenuLocally(updatedItem);
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : "The menu didn't update. Try again.");
+      }
+    });
   };
 
   const handleReadyAll = async (ticketId: string) => {
-    setActionError(null);
-    try {
-      const updated = await readyAllTicketItems(ticketId);
-      applyTicketLocally(updated);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to mark all items ready');
-    }
+    await withBusySet(setBusyTicketIds, 'ticket', ticketId, async () => {
+      setActionError(null);
+      try {
+        const updated = await readyAllTicketItems(ticketId);
+        applyTicketLocally(updated);
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : "The ticket wasn't marked ready. Try again.");
+      }
+    });
   };
 
   const handleCloseTicket = async (ticketId: string) => {
-    setActionError(null);
-    try {
-      await closeTicket(ticketId);
-      await refreshTickets();
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to clear ticket');
-    }
+    await withBusySet(setBusyTicketIds, 'ticket', ticketId, async () => {
+      setActionError(null);
+      try {
+        await closeTicket(ticketId);
+        removeTicketLocally(ticketId);
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : "The ticket wasn't cleared. Try again.");
+      }
+    });
   };
 
   const combinedError = actionError || error;
+
+  // Calm confirmations fade on their own; warnings stay until the chef dismisses them.
+  useEffect(() => {
+    if (!banner || banner.tone === 'kumkum') return;
+    const id = window.setTimeout(() => setBanner(null), 6000);
+    return () => window.clearTimeout(id);
+  }, [banner]);
+
+  const filterTabs = [
+    { id: 'all', label: 'All', count: dashboardCounts.total },
+    { id: 'pending', label: 'Waiting', count: dashboardCounts.pending },
+    { id: 'preparing', label: 'Cooking', count: dashboardCounts.preparing },
+    { id: 'ready', label: 'Ready', count: dashboardCounts.ready },
+    { id: 'changed', label: 'Changed', count: dashboardCounts.changed },
+  ] as const;
 
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
       transition={SD_MOTION.page}
-      className="sd-chef-theme min-h-screen flex flex-col"
+      className="chalkboard relative isolate flex min-h-screen flex-col overflow-x-clip text-chalk"
     >
+      <AmbientAura tone="dark" />
+      <KitchenSteamBackdrop />
       <ChefHeader
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -368,41 +452,12 @@ export function ChefPage() {
         onRefresh={() => void reload()}
       />
 
-      <main className="flex-1 p-4 sm:p-6 space-y-5">
-        {combinedError && (
-          <div
-            role="alert"
-            className="mx-auto flex max-w-[1600px] items-center justify-between gap-4 rounded-2xl border border-[#B94A48] bg-[#B94A48]/25 px-4 py-3 text-[#F5F0E7]"
-          >
-            <div className="flex items-center gap-3">
-              <AlertTriangle className="h-5 w-5 shrink-0 text-[#F6B8B7]" aria-hidden="true" />
-              <div>
-                <p className="text-sm font-bold">Supabase Sync Issue</p>
-                <p className="text-xs text-[#F5F0E7]/85">{combinedError}</p>
-              </div>
-            </div>
-            <Button variant="secondary" onClick={() => void reload()}>
-              <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              <span>Retry</span>
-            </Button>
-          </div>
-        )}
-
-        {connectionStatus === 'offline' && (
-          <div className="mx-auto max-w-[1600px]">
-            <Notification
-              tone="brick"
-              title="Realtime disconnected — offline"
-              description="Waiting for network connection to resume syncing with Supabase."
-            />
-          </div>
-        )}
-
+      {/* Toasts float over the rail so new tickets never shove the board around */}
+      <div className="pointer-events-none fixed top-24 right-6 z-40 flex w-[min(420px,calc(100vw-3rem))] flex-col gap-2">
         <AnimatePresence>
           {banner && (
-            <div className="mx-auto max-w-[1600px]">
+            <div key={banner.id} className="pointer-events-auto">
               <Notification
-                key={banner.id}
                 tone={banner.tone}
                 title={banner.title}
                 description={banner.description}
@@ -411,155 +466,180 @@ export function ChefPage() {
             </div>
           )}
         </AnimatePresence>
+      </div>
+
+      <main className="mx-auto w-full max-w-[1680px] flex-1 px-6 py-6">
+        <AnimatePresence>
+          {combinedError && (
+            <motion.div
+              key="sync-error"
+              role="alert"
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="overflow-hidden"
+            >
+              <div className="mb-6 flex items-center justify-between gap-4 rounded-2xl bg-kumkum/20 px-5 py-4 ring-1 ring-kumkum">
+                <div className="flex items-center gap-3">
+                  <AlertTriangle className="h-6 w-6 shrink-0 text-[#FF8F9E]" aria-hidden="true" />
+                  <div>
+                    <p className="text-lg font-semibold">The board can&apos;t reach the order server</p>
+                    <p className="text-chalk-muted">{combinedError}</p>
+                  </div>
+                </div>
+                <Button variant="primary" onClick={() => void reload()}>
+                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                  Retry
+                </Button>
+              </div>
+            </motion.div>
+          )}
+          {connectionStatus === 'offline' && (
+            <motion.div key="offline" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="mb-6">
+              <Notification
+                tone="kumkum"
+                title="Offline. New tickets won't arrive."
+                description="The board reconnects by itself when the network is back."
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {loading ? (
-          <div
-            aria-label="Loading kitchen board"
-            className="mx-auto grid max-w-[1600px] grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3"
-          >
+          <div aria-label="Loading kitchen board" className="flex flex-wrap items-start gap-y-10 pt-2">
             {[0, 1, 2].map((idx) => (
-              <Card key={idx} className="p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <SkeletonBlock surface="dark" className="h-8 w-32" />
-                  <SkeletonBlock surface="dark" className="h-7 w-28 rounded-full" />
-                </div>
-                <SkeletonBlock surface="dark" className="h-4 w-24" />
-                <div className="space-y-3 border-t border-[#4F4B42] pt-4">
-                  <SkeletonBlock surface="dark" className="h-7 w-48" />
-                  <SkeletonBlock surface="dark" className="h-9 w-28" />
-                  <div className="grid grid-cols-2 gap-2 pt-2">
+              <div key={idx} className="relative w-full px-3 pt-1.5 md:w-1/2 xl:w-1/3 2xl:w-1/4">
+                <div className="steel-brushed absolute inset-x-0 top-0 h-3" aria-hidden="true" />
+                <div className="space-y-4 bg-paper/10 p-5 pt-8">
+                  <SkeletonBlock surface="dark" className="h-9 w-40" />
+                  <SkeletonBlock surface="dark" className="h-5 w-28" />
+                  <SkeletonBlock surface="dark" className="h-8 w-56" />
+                  <div className="grid grid-cols-2 gap-2">
                     <SkeletonBlock surface="dark" className="h-12" />
                     <SkeletonBlock surface="dark" className="h-12" />
                   </div>
                 </div>
-              </Card>
+              </div>
             ))}
           </div>
-        ) : activeTab === 'tickets' ? (
-          orderedTickets.length === 0 ? (
-            <Card className="mx-auto flex max-w-lg flex-col items-center border-dashed p-12 text-center">
-              <ClipboardCheck className="h-12 w-12 text-[#43866B]" aria-hidden="true" />
-              <h2 className="mt-4 text-2xl font-extrabold text-[#F5F0E7]">
-                Kitchen Board Clear
-              </h2>
-              <p className="mt-2 text-sm text-[#C8C1B4]">
-                Waiting for orders from the Waiter view. New tickets will appear automatically.
-              </p>
-            </Card>
-          ) : (
-            <div className="mx-auto max-w-[1600px] space-y-5">
-              {/* Kitchen Command Summary & Queue Filters */}
-              <div
-                aria-label="Kitchen queue summary"
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#4F4B42] bg-[#33312B] px-4 py-3"
-              >
-                <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Filter tickets by status">
-                  {(
-                    [
-                      { id: 'all', label: 'All Active', count: dashboardCounts.total },
-                      { id: 'pending', label: 'Pending', count: dashboardCounts.pending },
-                      { id: 'preparing', label: 'Preparing', count: dashboardCounts.preparing },
-                      { id: 'ready', label: 'Ready', count: dashboardCounts.ready },
-                      { id: 'changed', label: 'Updated', count: dashboardCounts.changed },
-                    ] as const
-                  ).map((pill) => {
-                    const selected = ticketFilter === pill.id;
-                    return (
-                      <button
-                        key={pill.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={selected}
-                        onClick={() => setTicketFilter(pill.id)}
-                        className={`inline-flex min-h-10 items-center gap-2 rounded-xl border px-3.5 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D97745] ${
-                          selected
-                            ? 'border-[#D97745] bg-[#D97745] text-[#24231F]'
-                            : 'border-[#4F4B42] bg-[#24231F] text-[#F5F0E7] hover:bg-[#3D3A33]'
-                        }`}
-                      >
-                        <span>{pill.label}</span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
-                            selected
-                              ? 'bg-[#24231F]/15 text-[#24231F]'
-                              : 'bg-[#3D3A33] text-[#C8C1B4]'
-                          }`}
-                        >
-                          {pill.count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <p className="text-xs font-semibold text-[#C8C1B4] tabular-nums">
-                  {unavailableCount > 0
-                    ? `${unavailableCount} menu ${unavailableCount === 1 ? 'dish' : 'dishes'} marked out`
-                    : 'All menu dishes available'}
-                </p>
+        ) : activeTab === 'menu' ? (
+          <motion.div
+            key="menu"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={SD_MOTION.card}
+          >
+            <ChefMenuTab
+              menu={menu}
+              busyMenuIds={busyMenuIds}
+              onToggleAvailability={(id) => void handleToggleMenuAvailability(id)}
+            />
+          </motion.div>
+        ) : (
+          <>
+            <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+              <div role="tablist" aria-label="Filter tickets by status" className="glass-track-dark flex flex-wrap items-center gap-1 rounded-2xl p-1">
+                {filterTabs.map((tab) => {
+                  const selected = ticketFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setTicketFilter(tab.id)}
+                      className={`relative inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-lg font-semibold transition-colors ${
+                        selected ? 'text-chalk' : 'text-chalk-muted hover:text-chalk'
+                      }`}
+                    >
+                      <span className="relative z-10">{tab.label}</span>
+                      <span className={`relative z-10 tnum ${selected ? 'text-turmeric' : ''}`}>{tab.count}</span>
+                      {selected && (
+                        <motion.span
+                          layoutId="sd-chef-filter"
+                          transition={SD_MOTION.spring}
+                          className="glass-pill-dark absolute inset-0 rounded-xl"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
               </div>
+              <p className="text-chalk-muted">
+                {unavailableCount > 0
+                  ? `${unavailableCount} ${unavailableCount === 1 ? 'dish is' : 'dishes are'} off the menu`
+                  : 'Every dish is on'}
+              </p>
+            </div>
 
-              {visibleTickets.length === 0 ? (
-                <Card className="mx-auto flex max-w-md flex-col items-center border-dashed p-10 text-center">
-                  <p className="sd-heading text-lg font-extrabold text-[#F5F0E7]">
-                    No tickets in this filter
-                  </p>
-                  <p className="mt-1 text-xs text-[#C8C1B4]">
-                    Switch back to All Active to view every open table.
-                  </p>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="mt-4"
-                    onClick={() => setTicketFilter('all')}
+            {orderedTickets.length === 0 ? (
+              <ScrollPop className="relative pt-1.5">
+                <div className="steel-brushed absolute inset-x-0 top-0 h-3 rounded-full shadow-md" aria-hidden="true" />
+                <div className="mx-auto my-12 max-w-xl rounded-[32px] border border-chalk-line/60 bg-black/20 px-8 py-14 text-center backdrop-blur-md">
+                  <motion.div
+                    animate={{ y: [0, -6, 0] }}
+                    transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
                   >
-                    Show All Active ({orderedTickets.length})
-                  </Button>
-                </Card>
-              ) : (
-                <div
-                  aria-label="Active kitchen tickets board"
-                  className="grid grid-cols-1 items-stretch gap-5 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
-                >
-                  <AnimatePresence initial={false}>
-                    {visibleTickets.map((ticket) => (
+                    <ClipboardCheck className="mx-auto h-12 w-12 text-turmeric" aria-hidden="true" />
+                  </motion.div>
+                  <p className="font-wide mt-5 text-[2rem] leading-tight font-bold text-chalk">
+                    <TypewriterText text="The rail is empty" speedMs={28} cursorClassName="bg-turmeric" />
+                  </p>
+                  <p className="mx-auto mt-3 max-w-md text-lg text-chalk-muted">
+                    New tickets hang here the moment a waiter sends them, oldest on the left.
+                  </p>
+                  <SignalFlowTrack className="mx-auto mt-7 max-w-xs" />
+                </div>
+              </ScrollPop>
+            ) : visibleTickets.length === 0 ? (
+              <div className="py-20 text-center">
+                <p className="font-wide text-2xl font-bold text-chalk">Nothing in this view</p>
+                <p className="mt-1 text-lg text-chalk-muted">
+                  {orderedTickets.length} {orderedTickets.length === 1 ? 'ticket is' : 'tickets are'} on the rail.
+                </p>
+                <Button variant="secondary" className="mt-5" onClick={() => setTicketFilter('all')}>
+                  Show all tickets
+                </Button>
+              </div>
+            ) : (
+              <div aria-label="Active kitchen tickets board" className="flex flex-wrap items-start gap-y-12">
+                <AnimatePresence initial={false} mode="popLayout">
+                  {visibleTickets.map((ticket, idx) => (
+                    <motion.div
+                      key={ticket.id}
+                      layout
+                      initial={{ opacity: 0, y: 24, scale: 0.94 }}
+                      whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                      viewport={{ once: true, amount: 0.1 }}
+                      transition={{ ...SD_MOTION.swing, delay: Math.min(idx * 0.05, 0.2) }}
+                      className="w-full md:w-1/2 xl:w-1/3 2xl:w-1/4"
+                    >
                       <TicketCard
-                        key={ticket.id}
                         ticket={ticket}
                         nowMs={nowMs}
                         menuById={menuById}
-                        onUpdateItemStatus={(tId, iId, st) =>
-                          void handleUpdateItemStatus(tId, iId, st)
-                        }
+                        busyItemIds={busyItemIds}
+                        isTicketBusy={busyTicketIds.has(ticket.id)}
+                        onUpdateItemStatus={(tId, iId, st) => void handleUpdateItemStatus(tId, iId, st)}
                         onAcknowledgeRemoval={(tId, iId) => void handleAcknowledgeRemoval(tId, iId)}
-                        onMarkItemUnavailableForAll={(mId) =>
-                          void handleMarkUnavailableForAll(mId)
-                        }
+                        onMarkItemUnavailableForAll={(mId) => void handleMarkUnavailableForAll(mId)}
                         onReadyAll={(tId) => void handleReadyAll(tId)}
                         onCloseTicket={(tId) => void handleCloseTicket(tId)}
-                        onPrintTicket={(t) => setPrintTicket(t)}
+                        onPrintTicket={(t) => setPrintTicketId(t.id)}
                       />
-                    ))}
-                  </AnimatePresence>
-                </div>
-              )}
-            </div>
-          )
-        ) : (
-          <ChefMenuTab
-            menu={menu}
-            onToggleAvailability={(id) => void handleToggleMenuAvailability(id)}
-          />
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
+              </div>
+            )}
+          </>
         )}
       </main>
 
       <AnimatePresence>
         {printTicket && (
-          <PrintTicketModal
-            ticket={printTicket}
-            menuById={menuById}
-            onClose={() => setPrintTicket(null)}
-          />
+          <PrintTicketModal key="print" ticket={printTicket} menuById={menuById} onClose={() => setPrintTicketId(null)} />
         )}
       </AnimatePresence>
     </motion.div>
