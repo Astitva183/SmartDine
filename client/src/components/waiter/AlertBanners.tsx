@@ -1,4 +1,14 @@
-import { AlertTriangle, HelpCircle, MessageSquareWarning, RotateCcw, WifiOff, X } from 'lucide-react';
+import type { ReactNode } from 'react';
+import {
+  AlertTriangle,
+  Flame,
+  HelpCircle,
+  MessageSquareWarning,
+  Plus,
+  RotateCcw,
+  WifiOff,
+  X,
+} from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { UnavailableItemReport, UnsupportedModifierReport } from '@smartdine/shared';
 import { SD_MOTION } from '../../design-system/tokens';
@@ -33,11 +43,100 @@ interface AlertBannersProps {
   onCancelAlreadyStarted: () => void;
 }
 
+type Tone = 'kumkum' | 'turmeric' | 'neutral' | 'ink';
+
+const SHELL: Record<Tone, { box: string; bar: string; icon: string; body: string }> = {
+  kumkum: {
+    box: 'bg-paper text-ink ring-1 ring-kumkum/35',
+    bar: 'bg-kumkum',
+    icon: 'text-kumkum',
+    body: 'text-ink-2',
+  },
+  turmeric: {
+    box: 'bg-paper text-ink ring-1 ring-turmeric-deep/45',
+    bar: 'bg-turmeric',
+    icon: 'text-turmeric-deep',
+    body: 'text-ink-2',
+  },
+  neutral: {
+    box: 'bg-paper text-ink ring-1 ring-steel-3',
+    bar: 'bg-ink-3',
+    icon: 'text-ink-2',
+    body: 'text-ink-2',
+  },
+  ink: {
+    box: 'bg-ink text-steel',
+    bar: 'bg-turmeric',
+    icon: 'text-turmeric',
+    body: 'text-steel-3',
+  },
+};
+
+function AlertShell({
+  tone,
+  icon: Icon,
+  title,
+  body,
+  onDismiss,
+  dismissLabel,
+  role = 'alert',
+  labelledBy,
+  children,
+}: {
+  tone: Tone;
+  icon: typeof AlertTriangle;
+  title: ReactNode;
+  body?: ReactNode;
+  onDismiss?: () => void;
+  dismissLabel?: string;
+  role?: 'alert' | 'alertdialog';
+  labelledBy?: string;
+  children?: ReactNode;
+}) {
+  const s = SHELL[tone];
+  return (
+    <motion.div
+      role={role}
+      aria-labelledby={labelledBy}
+      layout
+      initial={{ opacity: 0, y: -12, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, x: 40 }}
+      transition={SD_MOTION.dialog}
+      className={`relative overflow-hidden rounded-[20px] py-3.5 pr-2 pl-5 ${s.box}`}
+    >
+      <span className={`absolute inset-y-0 left-0 w-1.5 ${s.bar}`} aria-hidden="true" />
+      <div className="flex items-start gap-3">
+        <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${s.icon}`} aria-hidden="true" />
+        <div className="min-w-0 flex-1 pr-1">
+          <p id={labelledBy} className="leading-snug font-semibold">
+            {title}
+          </p>
+          {body && <div className={`mt-0.5 leading-snug ${s.body}`}>{body}</div>}
+          {children && <div className="mt-3 flex flex-wrap gap-2">{children}</div>}
+        </div>
+        {onDismiss && (
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label={dismissLabel}
+            className={`-mt-1 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+              tone === 'ink' ? 'hover:bg-white/10' : 'hover:bg-steel-2'
+            }`}
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    </motion.div>
+  );
+}
+
 export function AlertBanners({
   isOffline,
   onReconnect,
   errorMessage,
-  errorTitle = "Couldn't process request",
+  errorTitle = "Couldn't process that",
   errorDiagnostic,
   onRetryError,
   onSwitchToBrowserFallback,
@@ -60,206 +159,161 @@ export function AlertBanners({
   onCancelAlreadyStarted,
 }: AlertBannersProps) {
   return (
-    <div className="space-y-2.5">
-      {/* Offline Banner */}
-      {isOffline && (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-3 rounded-2xl border border-[#4F4B42] bg-[#24231F] px-4 py-3 text-[#F5F0E7] shadow-sm"
-        >
-          <div className="flex items-center gap-2.5">
-            <WifiOff className="h-5 w-5 shrink-0 text-[#D97745]" aria-hidden="true" />
-            <div>
-              <p className="text-sm font-bold">Connection lost</p>
-              <p className="text-xs text-[#C8C1B4]">
-                Offline — changes are not sent silently.
-              </p>
-            </div>
-          </div>
-          <Button surface="dark" variant="primary" size="sm" onClick={onReconnect}>
-            Reconnect
-          </Button>
-        </div>
-      )}
+    <div className="space-y-2.5 empty:hidden">
+      <AnimatePresence initial={false}>
+        {isOffline && (
+          <AlertShell
+            key="offline"
+            tone="ink"
+            icon={WifiOff}
+            title="Connection lost"
+            body="Nothing is sent while offline. Orders stay on this phone until you reconnect."
+          >
+            <Button surface="dark" variant="primary" size="sm" onClick={onReconnect}>
+              Reconnect
+            </Button>
+          </AlertShell>
+        )}
 
-      {/* Error Banner */}
-      {errorMessage && (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-3 rounded-2xl border border-[#B94A48] bg-[#F9E8E8] px-4 py-3 text-[#6B2321] shadow-xs"
-        >
-          <div className="flex items-start gap-2.5">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#B94A48]" aria-hidden="true" />
-            <div>
-              <p className="text-sm font-bold">{errorTitle}</p>
-              <p className="text-xs">{errorMessage}</p>
-              {import.meta.env?.DEV && errorDiagnostic && (
-                <p className="mt-1 rounded-lg bg-black/5 px-2 py-1 font-mono text-[11px] text-[#6B2321]">
-                  Dev: {errorDiagnostic}
-                </p>
-              )}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center justify-end gap-1.5">
+        {errorMessage && (
+          <AlertShell
+            key="error"
+            tone="kumkum"
+            icon={AlertTriangle}
+            title={errorTitle}
+            body={
+              <>
+                <p>{errorMessage}</p>
+                {import.meta.env?.DEV && errorDiagnostic && (
+                  <p className="mt-1.5 rounded-lg bg-steel px-2 py-1 text-sm text-ink-2">
+                    Dev: {errorDiagnostic}
+                  </p>
+                )}
+              </>
+            }
+            onDismiss={onDismissError}
+            dismissLabel="Dismiss error"
+          >
+            <Button surface="light" variant="danger" size="sm" onClick={onRetryError}>
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              Retry
+            </Button>
             {onSwitchToBrowserFallback && (
               <Button surface="light" variant="secondary" size="sm" onClick={onSwitchToBrowserFallback}>
-                Use Browser STT
+                Switch to browser speech
               </Button>
             )}
-            <Button surface="light" variant="danger" size="sm" onClick={onRetryError}>
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Retry</span>
-            </Button>
-            <button
-              type="button"
-              onClick={onDismissError}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-[#6B2321] hover:bg-black/5"
-              aria-label="Dismiss error"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      )}
+          </AlertShell>
+        )}
 
-      {/* Kitchen Response Toast */}
-      <AnimatePresence>
         {kitchenToast && (
           <Notification
             key={kitchenToast.id}
             surface="light"
             tone={
               kitchenToast.status === 'ready' || kitchenToast.status === 'acknowledged'
-                ? 'sage'
+                ? 'leaf'
                 : kitchenToast.status === 'cannot_make'
-                ? 'brick'
-                : 'terracotta'
+                  ? 'kumkum'
+                  : 'turmeric'
             }
             title={
               kitchenToast.isMenuBroadcast
-                ? 'Menu Update · Kitchen'
-                : `Kitchen · Table ${kitchenToast.tableNumber}`
+                ? 'Menu update from the kitchen'
+                : `Kitchen, table ${kitchenToast.tableNumber}`
             }
             description={`${kitchenToast.itemName}: ${kitchenToast.message}`}
             onDismiss={onDismissToast}
           />
         )}
-      </AnimatePresence>
 
-      {/* Unavailable Dish Banner(s): Alternatives shown ONLY if waiter requested */}
-      {unavailableItems.map((report) => {
-        const showAlternatives =
-          Boolean(report.alternatives_requested) || Boolean(revealedAlternatives[report.requested]);
-
-        return (
-          <motion.div
-            key={report.requested}
-            role="alert"
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={SD_MOTION.card}
-            className="rounded-2xl border border-[#D97745] bg-[#F7E8DF] p-4 text-[#24231F] shadow-xs"
+        {alreadyStartedPrompt && (
+          <AlertShell
+            key="already-started"
+            tone="turmeric"
+            icon={Flame}
+            role="alertdialog"
+            labelledBy="already-started-title"
+            title={`Chef has already started ${alreadyStartedPrompt.dishName}`}
+            body={`You're about to: ${alreadyStartedPrompt.actionLabel}. Check with the chef before changing it.`}
           >
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-start gap-2.5">
-                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#B94A48]" aria-hidden="true" />
-                <div>
-                  <p className="text-sm font-bold">
-                    {report.requested} is currently unavailable
-                  </p>
-                  <p className="text-xs text-[#5E5A50]">
-                    Not added to order.
-                    {!showAlternatives && report.alternatives.length > 0
-                      ? ' Ask customer or tap below for alternatives.'
-                      : ''}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => onDismissUnavailable(report.requested)}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-[#5E5A50] hover:bg-black/5"
-                aria-label={`Dismiss ${report.requested} unavailable notice`}
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
+            <Button surface="light" variant="primary" size="sm" onClick={onConfirmAlreadyStarted}>
+              Chef agreed, update
+            </Button>
+            <Button surface="light" variant="secondary" size="sm" onClick={onCancelAlreadyStarted}>
+              Keep it
+            </Button>
+          </AlertShell>
+        )}
 
-            {report.alternatives.length > 0 && !showAlternatives && (
-              <div className="mt-3">
+        {unavailableItems.map((report) => {
+          const showAlternatives =
+            Boolean(report.alternatives_requested) || Boolean(revealedAlternatives[report.requested]);
+
+          return (
+            <AlertShell
+              key={`unavail:${report.requested}`}
+              tone="turmeric"
+              icon={AlertTriangle}
+              title={`${report.requested} is off today`}
+              body={
+                showAlternatives || report.alternatives.length === 0
+                  ? 'Not added to the order.'
+                  : 'Not added to the order. Ask the guest, or see what else you can offer.'
+              }
+              onDismiss={() => onDismissUnavailable(report.requested)}
+              dismissLabel={`Dismiss ${report.requested} unavailable notice`}
+            >
+              {report.alternatives.length > 0 && !showAlternatives && (
                 <Button
                   surface="light"
                   variant="secondary"
                   size="sm"
                   onClick={() => onRequestAlternatives(report.requested)}
                 >
-                  Suggest alternatives
+                  Show alternatives
                 </Button>
-              </div>
-            )}
-
-            {report.alternatives.length > 0 && showAlternatives && (
-              <div className="mt-3 flex flex-wrap gap-2">
-                {report.alternatives.map((alt) => (
-                  <Button
+              )}
+              {report.alternatives.length > 0 &&
+                showAlternatives &&
+                report.alternatives.map((alt, i) => (
+                  <motion.span
                     key={alt}
-                    surface="light"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => onPickAlternative(report.requested, alt)}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ ...SD_MOTION.card, delay: i * 0.05 }}
                   >
-                    + Add {alt}
-                  </Button>
+                    <Button
+                      surface="light"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => onPickAlternative(report.requested, alt)}
+                    >
+                      <Plus className="h-4 w-4 text-leaf" aria-hidden="true" />
+                      Add {alt}
+                    </Button>
+                  </motion.span>
                 ))}
-              </div>
-            )}
-          </motion.div>
-        );
-      })}
+            </AlertShell>
+          );
+        })}
 
-      {/* Unsupported Modifier Banner(s): Preserve special instruction separately or pick valid */}
-      {unsupportedModifiers.map((report) => (
-        <motion.div
-          key={`${report.menu_item_id}:${report.modifier}`}
-          role="alert"
-          initial={{ opacity: 0, y: -6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={SD_MOTION.card}
-          className="rounded-2xl border-2 border-[#B94A48] bg-[#F9E8E8] p-4 text-[#24231F] shadow-xs"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-start gap-2.5">
-              <MessageSquareWarning
-                className="mt-0.5 h-5 w-5 shrink-0 text-[#B94A48]"
-                aria-hidden="true"
-              />
-              <div>
-                <p className="text-sm font-bold text-[#6B2321]">
-                  Unsupported modifier on {report.item_name}: &ldquo;{report.modifier}&rdquo;
-                </p>
-                <p className="mt-0.5 text-xs text-[#6B2321]">
-                  Not supported by menu — confirm with kitchen before promising.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => onDismissUnsupportedModifier(report)}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-[#6B2321] hover:bg-black/5"
-              aria-label={`Skip unsupported modifier ${report.modifier}`}
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button
-              surface="light"
-              variant="primary"
-              size="sm"
-              onClick={() => onKeepSpecialNote(report)}
-            >
-              Save as Special Note (ask chef)
+        {unsupportedModifiers.map((report) => (
+          <AlertShell
+            key={`unsupported:${report.menu_item_id}:${report.modifier}`}
+            tone="kumkum"
+            icon={MessageSquareWarning}
+            title={
+              <>
+                Unsupported modifier on {report.item_name}: &ldquo;{report.modifier}&rdquo;
+              </>
+            }
+            body="The menu doesn't list this. Confirm with the kitchen before promising it."
+            onDismiss={() => onDismissUnsupportedModifier(report)}
+            dismissLabel={`Skip unsupported modifier ${report.modifier}`}
+          >
+            <Button surface="light" variant="primary" size="sm" onClick={() => onKeepSpecialNote(report)}>
+              Send as a note to the chef
             </Button>
             {report.valid_options.slice(0, 2).map((opt) => (
               <Button
@@ -280,62 +334,21 @@ export function AlertBanners({
             >
               Skip
             </Button>
-          </div>
-        </motion.div>
-      ))}
+          </AlertShell>
+        ))}
 
-      {/* Unknown Dish Banner */}
-      {unknownItems.length > 0 && (
-        <div
-          role="alert"
-          className="flex items-start justify-between gap-3 rounded-2xl border border-[#D8CFC0] bg-[#EDE6DA] px-4 py-3 text-[#24231F] shadow-xs"
-        >
-          <div className="flex items-start gap-2.5">
-            <HelpCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#5E5A50]" aria-hidden="true" />
-            <div>
-              <p className="text-sm font-bold">Not found on menu: {unknownItems.join(', ')}</p>
-              <p className="text-xs text-[#5E5A50]">
-                Not added and not substituted — ask the customer for a menu dish.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onDismissUnknown}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-[#5E5A50] hover:bg-black/5"
-            aria-label="Dismiss unknown dish notice"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-      )}
-
-      {/* Already Started Guard Prompt */}
-      {alreadyStartedPrompt && (
-        <motion.div
-          role="alertdialog"
-          aria-labelledby="already-started-title"
-          initial={{ opacity: 0, scale: 0.98 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={SD_MOTION.card}
-          className="rounded-2xl border-2 border-[#D97745] bg-[#FDFBF7] p-4 text-[#24231F] shadow-md"
-        >
-          <p id="already-started-title" className="sd-heading text-sm font-extrabold text-[#24231F]">
-            Chef has already started {alreadyStartedPrompt.dishName}
-          </p>
-          <p className="mt-1 text-xs text-[#5E5A50]">
-            Attempting to: {alreadyStartedPrompt.actionLabel}. Ask the chef first or keep it as is?
-          </p>
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <Button surface="light" variant="primary" onClick={onConfirmAlreadyStarted}>
-              Ask Chef &amp; Update
-            </Button>
-            <Button surface="light" variant="secondary" onClick={onCancelAlreadyStarted}>
-              Keep It
-            </Button>
-          </div>
-        </motion.div>
-      )}
+        {unknownItems.length > 0 && (
+          <AlertShell
+            key="unknown"
+            tone="neutral"
+            icon={HelpCircle}
+            title={`Not found on menu: ${unknownItems.join(', ')}`}
+            body="Nothing was added or swapped. Ask the guest to pick a dish from the menu."
+            onDismiss={onDismissUnknown}
+            dismissLabel="Dismiss unknown dish notice"
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

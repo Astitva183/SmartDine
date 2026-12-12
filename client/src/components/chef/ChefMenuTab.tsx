@@ -1,117 +1,159 @@
 import { useMemo, useState } from 'react';
-import { CheckCircle2, Search, XCircle } from 'lucide-react';
+import { Search } from 'lucide-react';
+import { motion } from 'motion/react';
 import { SMARTDINE_CONFIG, type MenuItem } from '@smartdine/shared';
-import { Badge } from '../ui/Badge';
-import { Card } from '../ui/Card';
+import { SD_MOTION } from '../../design-system/tokens';
+import { ScrollPop, TypewriterText } from '../ui/MotionPrimitives';
 
 interface ChefMenuTabProps {
   menu: MenuItem[];
+  busyMenuIds?: Set<string>;
   onToggleAvailability: (menuItemId: string) => void;
 }
 
-export function ChefMenuTab({ menu, onToggleAvailability }: ChefMenuTabProps) {
+/** The darshini chalkboard: dishes by category, price on a dotted leader, a switch to take a dish off. */
+export function ChefMenuTab({ menu, busyMenuIds, onToggleAvailability }: ChefMenuTabProps) {
   const [query, setQuery] = useState('');
 
-  const filtered = useMemo(() => {
+  const grouped = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return menu;
-    return menu.filter(
-      (item) =>
+    const groups = new Map<string, MenuItem[]>();
+    for (const item of menu) {
+      const matches =
+        !q ||
         item.name.toLowerCase().includes(q) ||
         item.category.toLowerCase().includes(q) ||
-        item.aliases.some((alias) => alias.toLowerCase().includes(q))
-    );
+        item.aliases.some((alias) => alias.toLowerCase().includes(q));
+      if (!matches) continue;
+      const list = groups.get(item.category) ?? [];
+      list.push(item);
+      groups.set(item.category, list);
+    }
+    return Array.from(groups.entries());
   }, [menu, query]);
 
+  const offCount = menu.filter((m) => !m.available).length;
+  const shownCount = grouped.reduce((n, [, items]) => n + items.length, 0);
+
   return (
-    <section aria-label="Kitchen menu availability" className="mx-auto max-w-[1600px] space-y-5">
-      {/* Search bar + count */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="relative min-w-[280px] flex-1 max-w-lg">
+    <section aria-label="Kitchen menu availability" className="mx-auto max-w-[1680px]">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h2 className="font-wide text-[1.75rem] leading-tight font-bold text-chalk">
+            <TypewriterText text="What we're serving" triggerOnView speedMs={25} cursorClassName="bg-turmeric" />
+          </h2>
+          <p className="mt-1 text-chalk-muted">
+            {offCount === 0
+              ? 'Every dish is on. Switch one off and waiters see it at once.'
+              : `${offCount} ${offCount === 1 ? 'dish is' : 'dishes are'} off. Waiters can't add them.`}
+          </p>
+        </div>
+        <label className="relative block w-full max-w-sm">
           <Search
-            className="pointer-events-none absolute top-1/2 left-4 h-5 w-5 -translate-y-1/2 text-[#C8C1B4]"
+            className="pointer-events-none absolute top-1/2 left-4 h-5 w-5 -translate-y-1/2 text-chalk-muted"
             aria-hidden="true"
           />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search dishes, categories, or aliases (e.g. BBB, dosa)…"
+            placeholder="Find a dish"
             aria-label="Search menu items"
-            className="min-h-13 w-full rounded-2xl border border-[#4F4B42] bg-[#33312B] pr-4 pl-12 text-base font-medium text-[#F5F0E7] placeholder:text-[#C8C1B4] focus:border-[#D97745] focus:outline-none"
+            className="min-h-12 w-full rounded-2xl bg-black/20 pr-4 pl-12 text-lg text-chalk ring-1 ring-inset ring-chalk-line placeholder:text-chalk-muted/70 focus:ring-2 focus:ring-turmeric focus:outline-none"
           />
-        </div>
-
-        <div className="flex items-center gap-2 text-sm text-[#C8C1B4]">
-          <span>
-            Showing <strong className="text-[#F5F0E7]">{filtered.length}</strong> of {menu.length}{' '}
-            dishes
-          </span>
-        </div>
+        </label>
       </div>
 
-      {/* Responsive landscape grid */}
-      <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {filtered.map((item) => (
-          <Card
-            key={item.id}
-            animateIn
-            className={`flex h-full items-center justify-between gap-4 p-5 transition-colors ${
-              item.available ? 'border-[#4F4B42]' : 'border-[#B94A48] bg-[#B94A48]/10'
-            }`}
-          >
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="sd-heading text-xl font-extrabold text-[#F5F0E7]">
-                  {item.name}
-                </h3>
-                <Badge tone={item.available ? 'sage' : 'brick'}>
-                  {item.available ? (
-                    <>
-                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Available</span>
-                    </>
-                  ) : (
-                    <>
-                      <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Unavailable</span>
-                    </>
-                  )}
-                </Badge>
-              </div>
-              <p className="mt-1 text-sm text-[#C8C1B4]">
-                {item.category} · {SMARTDINE_CONFIG.currencySymbol}
-                {item.price}
-              </p>
-              {item.contains.length > 0 && (
-                <p className="mt-1 text-xs text-[#C8C1B4]/80">
-                  Contains: {item.contains.join(', ')}
-                </p>
-              )}
-            </div>
+      {query && (
+        <p className="mt-3 text-chalk-muted tnum">
+          {shownCount} of {menu.length} dishes
+        </p>
+      )}
 
-            {/* Big accessible toggle switch */}
-            <button
-              type="button"
-              role="switch"
-              aria-checked={item.available}
-              aria-label={`Toggle ${item.name} availability`}
-              onClick={() => onToggleAvailability(item.id)}
-              className={`relative inline-flex h-12 w-22 shrink-0 items-center rounded-full border-2 p-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D97745] ${
-                item.available
-                  ? 'border-[#43866B] bg-[#43866B]'
-                  : 'border-[#B94A48] bg-[#B94A48]'
-              }`}
-            >
-              <span
-                className={`inline-block h-9 w-9 rounded-full bg-[#F5F0E7] shadow-md transition-transform ${
-                  item.available ? 'translate-x-10' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </Card>
+      <div className="mt-8 columns-1 gap-12 md:columns-2 2xl:columns-3">
+        {grouped.map(([category, items], catIdx) => (
+          <ScrollPop
+            key={category}
+            delay={Math.min(catIdx * 0.05, 0.2)}
+            yOffset={24}
+            initialScale={0.95}
+            className="mb-10 break-inside-avoid rounded-[26px] border border-chalk-line/55 bg-black/20 p-6 backdrop-blur-sm"
+          >
+            <h3 className="font-wide border-b-2 border-chalk/30 pb-2 text-2xl font-bold text-turmeric">
+              <TypewriterText text={category} triggerOnView speedMs={26} cursorClassName="bg-chalk" />
+            </h3>
+            <ul>
+              {items.map((item) => (
+                <li key={item.id} className="flex items-center gap-4 py-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline gap-2">
+                      <span
+                        className={`relative text-xl font-semibold transition-colors ${
+                          item.available ? 'text-chalk' : 'text-chalk-muted/70'
+                        }`}
+                      >
+                        {item.name}
+                        {/* Chalk strike drawn across a dish that's off */}
+                        <motion.span
+                          aria-hidden="true"
+                          initial={false}
+                          animate={{ scaleX: item.available ? 0 : 1 }}
+                          transition={SD_MOTION.card}
+                          style={{ originX: 0 }}
+                          className="absolute top-1/2 -right-1 -left-1 h-[3px] -rotate-2 rounded-full bg-kumkum"
+                        />
+                      </span>
+                      <span
+                        className="mb-1 min-w-6 flex-1 border-b-2 border-dotted border-chalk/25"
+                        aria-hidden="true"
+                      />
+                      <span className="tnum text-xl text-chalk-muted">
+                        {SMARTDINE_CONFIG.currencySymbol}
+                        {item.price}
+                      </span>
+                    </div>
+                    {item.contains.length > 0 && (
+                      <p className="text-sm text-chalk-muted/80">has {item.contains.join(', ')}</p>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={item.available}
+                    aria-label={`Toggle ${item.name} availability`}
+                    disabled={Boolean(busyMenuIds?.has(item.id))}
+                    onClick={() => onToggleAvailability(item.id)}
+                    className={`relative inline-flex h-11 w-[76px] shrink-0 items-center rounded-full p-1 transition-colors duration-300 disabled:opacity-55 ${
+                      item.available ? 'bg-leaf' : 'bg-black/30 ring-1 ring-inset ring-chalk-line'
+                    }`}
+                  >
+                    <span
+                      className={`absolute text-xs font-semibold ${
+                        item.available ? 'left-3 text-white/85' : 'right-3 text-chalk-muted'
+                      }`}
+                      aria-hidden="true"
+                    >
+                      {item.available ? 'On' : 'Off'}
+                    </span>
+                    <motion.span
+                      layout
+                      transition={SD_MOTION.spring}
+                      className={`relative z-10 h-9 w-9 rounded-full bg-chalk shadow-[0_2px_6px_rgba(0,0,0,0.35)] ${
+                        item.available ? 'ml-auto' : ''
+                      }`}
+                    />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </ScrollPop>
         ))}
       </div>
+
+      {grouped.length === 0 && (
+        <p className="mt-8 text-lg text-chalk-muted">No dish matches &ldquo;{query}&rdquo;.</p>
+      )}
     </section>
   );
 }

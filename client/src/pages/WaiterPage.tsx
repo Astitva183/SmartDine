@@ -1,25 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { VoiceBackdrop } from '../components/ui/Backdrops';
 import { AnimatePresence, motion } from 'motion/react';
-import { CheckCircle2, ClipboardList, Send, UtensilsCrossed } from 'lucide-react';
+import { UtensilsCrossed } from 'lucide-react';
 import {
   SMARTDINE_CONFIG,
   type MenuItem,
   type ParseResponse,
   type TicketItemStatus,
   type TicketWithItems,
+  type UnsupportedModifierReport,
 } from '@smartdine/shared';
 import { SD_MOTION } from '../design-system/tokens';
-import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
-import { Card } from '../components/ui/Card';
 import { Notification } from '../components/ui/Notification';
 import { SkeletonBlock } from '../components/ui/Skeleton';
-import {
-  DEMO_UTTERANCE_PRESETS,
-  createEmptyTableState,
-} from '../data/mockWaiterData';
-import { closeTicket, createTicket, parseTranscript, updateTicket } from '../lib/api';
+import { createEmptyTableState } from '../data/mockWaiterData';
+import { ApiError, closeTicket, createTicket, fetchHealth, parseTranscript, updateTicket } from '../lib/api';
 import { playKitchenChime } from '../lib/kitchenSound';
 import { useRealtimeSync } from '../lib/realtime';
 import { BrowserSpeechProvider } from '../speech/browserSpeech';
@@ -46,6 +42,11 @@ import { QuestionCard } from '../components/waiter/QuestionCard';
 import { MicAndActionDock } from '../components/waiter/MicAndActionDock';
 import { DemoStateDrawer, type DemoStateTrigger } from '../components/waiter/DemoStateDrawer';
 import { WaiterMenuBrowser } from '../components/waiter/WaiterMenuBrowser';
+import {
+  AcousticMotionGraphic,
+  AmbientAura,
+  TypewriterText,
+} from '../components/ui/MotionPrimitives';
 
 function makeLineId(): string {
   return `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -124,6 +125,76 @@ const WORD_TO_TABLE_NUMBER: Record<string, number> = {
   eight: 8,
 };
 
+const SPOKEN_OPTION_NUMBERS: Record<string, string> = {
+  a: '1',
+  an: '1',
+  one: '1',
+  ek: '1',
+  ondu: '1',
+  two: '2',
+  do: '2',
+  eradu: '2',
+  three: '3',
+  teen: '3',
+  mooru: '3',
+  four: '4',
+  char: '4',
+  naalku: '4',
+  five: '5',
+  paanch: '5',
+  aidu: '5',
+};
+
+function matchQuestionOption(text: string, options: string[]): string | undefined {
+  const lower = text.trim().toLowerCase();
+  if (!lower) return undefined;
+
+  const direct = options.find(
+    (opt) =>
+      opt.toLowerCase().includes(lower) ||
+      lower.includes(opt.toLowerCase().replace(/\s+dosa$/i, ''))
+  );
+  if (direct) return direct;
+
+  for (const token of lower.split(/\s+/)) {
+    const mappedNum = SPOKEN_OPTION_NUMBERS[token];
+    if (mappedNum && options.includes(mappedNum)) {
+      return mappedNum;
+    }
+  }
+  return undefined;
+}
+
+function markLineChanged(
+  line: WaiterOrderLine,
+  isSent: boolean,
+  changeNote: string
+): WaiterOrderLine {
+  return {
+    ...line,
+    changeMarker: isSent && line.changeMarker === 'none' ? 'changed' : line.changeMarker,
+    changeNote: isSent ? changeNote : line.changeNote,
+  };
+}
+
+function mergeServerItemStatuses(
+  lines: WaiterOrderLine[],
+  serverTicket: TicketWithItems | null
+): WaiterOrderLine[] {
+  if (!serverTicket) return lines;
+  const serverItemsById = new Map(serverTicket.items.map((item) => [item.id, item]));
+  return lines.map((line) => {
+    const serverItem = serverItemsById.get(line.lineId);
+    if (!serverItem) return line;
+    const waiterMarkedRemoved =
+      line.itemStatus === 'removed' && line.changeMarker === 'removed';
+    return {
+      ...line,
+      itemStatus: waiterMarkedRemoved ? 'removed' : serverItem.item_status,
+    };
+  });
+}
+
 function extractSpokenTableNumber(transcript: string): number | null {
   const match = transcript.match(
     /\btable\s+(?:no\.?\s*|number\s*)?(\d+|one|two|three|four|five|six|seven|eight)\b/i
@@ -156,9 +227,6 @@ export function WaiterPage() {
   );
   const [modifierPickerLineId, setModifierPickerLineId] = useState<string | null>(null);
   const [showDemoDrawer, setShowDemoDrawer] = useState<boolean>(false);
-  const [lastSubmittedTranscript, setLastSubmittedTranscript] = useState<string>(
-    DEMO_UTTERANCE_PRESETS[0].transcript
-  );
   const [pendingTranscript, setPendingTranscript] = useState<string | null>(null);
   const [pendingProvider, setPendingProvider] = useState<SttProviderId | null>(null);
   const [sttProvider, setSttProvider] = useState<SttProviderId>('sarvam');
@@ -168,22 +236,48 @@ export function WaiterPage() {
   const [canFallbackToBrowser, setCanFallbackToBrowser] = useState<boolean>(false);
   const [activeWaiterTab, setActiveWaiterTab] = useState<'order' | 'menu'>('order');
   const [justSentNotice, setJustSentNotice] = useState<{ id: string; text: string } | null>(null);
+  const [sendPulse, setSendPulse] = useState<number>(0);
 
-  const thinkingTimerRef = useRef<number | null>(null);
   const justSentTimerRef = useRef<number | null>(null);
+  const kitchenToastTimerRef = useRef<number | null>(null);
   const isParsingRef = useRef<boolean>(false);
   const isSubmittingRef = useRef<boolean>(false);
-  const clarificationSessionRef = useRef<ClarificationSession | null>(null);
+  const micPromptPendingRef = useRef<boolean>(false);
+  const userChoseSttRef = useRef<boolean>(false);
+  const initialTicketsSyncedRef = useRef<boolean>(false);
+  const clarificationSessionsRef = useRef<Record<number, ClarificationSession>>({});
   const sarvamProviderRef = useRef<SarvamSpeechProvider | null>(null);
   const browserProviderRef = useRef<BrowserSpeechProvider | null>(null);
   const menuRef = useRef<MenuItem[]>([]);
   const isMutedRef = useRef<boolean>(isMuted);
   isMutedRef.current = isMuted;
+  const activeTableRef = useRef<number>(activeTable);
+  activeTableRef.current = activeTable;
+  const micStateRef = useRef<MicState>(micState);
+  micStateRef.current = micState;
+  const tablesRef = useRef<Record<number, TableOrderState>>({});
+  const activeTicketByTableRef = useRef<Map<number, TicketWithItems>>(new Map());
   const [revealedAlternatives, setRevealedAlternatives] = useState<Record<string, boolean>>({});
+
+  const showKitchenToast = useCallback((toast: KitchenToast) => {
+    setKitchenToast(toast);
+    if (kitchenToastTimerRef.current) {
+      window.clearTimeout(kitchenToastTimerRef.current);
+      kitchenToastTimerRef.current = null;
+    }
+    if (!toast.isMenuBroadcast && toast.status !== 'cannot_make') {
+      kitchenToastTimerRef.current = window.setTimeout(() => {
+        setKitchenToast((prev) => (prev?.id === toast.id ? null : prev));
+      }, 5500);
+    }
+  }, []);
 
   const handleTicketsUpdated = useCallback(
     (nextTickets: TicketWithItems[], prevTickets: TicketWithItems[]) => {
-      if (prevTickets.length === 0) return;
+      if (!initialTicketsSyncedRef.current) {
+        initialTicketsSyncedRef.current = true;
+        return;
+      }
 
       const prevItemsById = new Map<string, { status: TicketItemStatus; tableNumber: number }>();
       for (const t of prevTickets) {
@@ -191,6 +285,14 @@ export function WaiterPage() {
           prevItemsById.set(item.id, { status: item.item_status, tableNumber: t.table_number });
         }
       }
+
+      const changes: Array<{
+        id: string;
+        tableNumber: number;
+        dishName: string;
+        status: TicketItemStatus;
+        label: string;
+      }> = [];
 
       for (const ticket of nextTickets) {
         for (const item of ticket.items) {
@@ -201,23 +303,40 @@ export function WaiterPage() {
               const dishName =
                 menuRef.current.find((m) => m.id === item.menu_item_id)?.name ??
                 item.menu_item_id;
-              setKitchenToast({
-                id: `${item.id}-${item.item_status}-${Date.now()}`,
+              changes.push({
+                id: `${item.id}-${item.item_status}`,
                 tableNumber: ticket.table_number,
-                itemName: dishName,
+                dishName,
                 status: item.item_status,
-                message: label,
+                label,
               });
-              playKitchenChime(isMutedRef.current);
-              if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-                navigator.vibrate?.([40, 30, 40]);
-              }
             }
           }
         }
       }
+
+      if (changes.length === 0) return;
+
+      const latest = changes[changes.length - 1];
+      const sameTableSameStatus =
+        changes.length > 1 &&
+        changes.every(
+          (c) => c.tableNumber === latest.tableNumber && c.status === latest.status
+        );
+
+      showKitchenToast({
+        id: `${latest.id}-${Date.now()}`,
+        tableNumber: latest.tableNumber,
+        itemName: sameTableSameStatus ? `${changes.length} dishes` : latest.dishName,
+        status: latest.status,
+        message: latest.label,
+      });
+      playKitchenChime(isMutedRef.current);
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        navigator.vibrate?.([40, 30, 40]);
+      }
     },
-    []
+    [showKitchenToast]
   );
 
   const handleMenuUpdated = useCallback((nextMenu: MenuItem[], prevMenu: MenuItem[]) => {
@@ -230,9 +349,9 @@ export function WaiterPage() {
         if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
           navigator.vibrate?.([40, 30, 40]);
         }
-        setKitchenToast({
+        showKitchenToast({
           id: `unavail-${item.id}-${Date.now()}`,
-          tableNumber: activeTable,
+          tableNumber: activeTableRef.current,
           itemName: item.name,
           status: 'cannot_make',
           message: 'Marked unavailable for everyone',
@@ -240,7 +359,7 @@ export function WaiterPage() {
         });
       }
     }
-  }, [activeTable]);
+  }, [showKitchenToast]);
 
   const {
     menu,
@@ -251,6 +370,7 @@ export function WaiterPage() {
     reload,
     refreshTickets,
     applyTicketLocally,
+    removeTicketLocally,
   } = useRealtimeSync({
     channelName: 'smartdine-waiter',
     onTicketsUpdated: handleTicketsUpdated,
@@ -274,6 +394,19 @@ export function WaiterPage() {
       setSttProvider('browser');
     }
 
+    const healthController = new AbortController();
+    void fetchHealth(healthController.signal)
+      .then((health) => {
+        if (healthController.signal.aborted || userChoseSttRef.current) return;
+        const serverCanUseSarvam = health.sttProvider === 'sarvam' && health.sarvamConfigured !== false;
+        if (!serverCanUseSarvam && browserOk) {
+          setSttProvider('browser');
+        }
+      })
+      .catch(() => {
+        // Keep default provider when health check is unreachable
+      });
+
     const unsubSarvamElapsed = sarvam.onElapsedSeconds((sec) => setRecordingSeconds(sec));
     const unsubSarvamLevels = sarvam.onAudioLevels((levels) => setAudioLevels(levels));
     const unsubSarvamProcessing = sarvam.onProcessingChange((processing) => {
@@ -281,6 +414,7 @@ export function WaiterPage() {
     });
 
     const handleTranscript = (result: { transcript: string; provider: SttProviderId }) => {
+      micPromptPendingRef.current = false;
       setActionError(null);
       setErrorDiagnostic(null);
       setCanFallbackToBrowser(false);
@@ -296,6 +430,7 @@ export function WaiterPage() {
       originalErrorName?: string;
       diagnostic?: string;
     }) => {
+      micPromptPendingRef.current = false;
       setMicState('error');
       setActionError(err.message);
       setErrorDiagnostic(
@@ -310,6 +445,7 @@ export function WaiterPage() {
     const unsubBrowserErr = browser.onError(handleSpeechError);
 
     return () => {
+      healthController.abort();
       unsubSarvamElapsed();
       unsubSarvamLevels();
       unsubSarvamProcessing();
@@ -319,11 +455,14 @@ export function WaiterPage() {
       unsubBrowserErr();
       sarvam.destroy();
       browser.destroy();
-      if (thinkingTimerRef.current) {
-        window.clearTimeout(thinkingTimerRef.current);
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
       }
       if (justSentTimerRef.current) {
         window.clearTimeout(justSentTimerRef.current);
+      }
+      if (kitchenToastTimerRef.current) {
+        window.clearTimeout(kitchenToastTimerRef.current);
       }
     };
   }, []);
@@ -347,6 +486,21 @@ export function WaiterPage() {
     }
     return map;
   }, [tickets]);
+  activeTicketByTableRef.current = activeTicketByTable;
+
+  // Prune pending local edits when tickets are closed remotely (e.g. cleared by chef)
+  useEffect(() => {
+    const activeIds = new Set(tickets.filter((t) => t.status !== 'closed').map((t) => t.id));
+    setPendingEditsByTicketId((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.every((id) => activeIds.has(id))) return prev;
+      const next: Record<string, TableOrderState> = {};
+      for (const id of keys) {
+        if (activeIds.has(id)) next[id] = prev[id];
+      }
+      return next;
+    });
+  }, [tickets]);
 
   // Combined table states for the top Table Switcher.
   // Always merge live server statuses/revision onto pending local edits so Chef responses
@@ -360,22 +514,11 @@ export function WaiterPage() {
         if (!pending) {
           combined[num] = mapServerTicketToTableState(serverTicket);
         } else {
-          const serverItemsById = new Map(serverTicket.items.map((item) => [item.id, item]));
-          const syncedLines = pending.lines.map((line) => {
-            const serverItem = serverItemsById.get(line.lineId);
-            if (!serverItem) return line;
-            const waiterMarkedRemoved =
-              line.itemStatus === 'removed' && line.changeMarker === 'removed';
-            return {
-              ...line,
-              itemStatus: waiterMarkedRemoved ? 'removed' : serverItem.item_status,
-            };
-          });
           combined[num] = {
             ...pending,
             ticketStatus: serverTicket.status,
             revision: serverTicket.revision,
-            lines: syncedLines,
+            lines: mergeServerItemStatuses(pending.lines, serverTicket),
           };
         }
       } else {
@@ -384,15 +527,18 @@ export function WaiterPage() {
     }
     return combined;
   }, [activeTicketByTable, draftsByTable, pendingEditsByTicketId]);
+  tablesRef.current = tables;
 
   const activeServerTicket = activeTicketByTable.get(activeTable) ?? null;
   const currentTable = tables[activeTable];
   const isSentTicket = Boolean(activeServerTicket);
   const isOffline = connectionStatus === 'offline';
+  const isOfflineRef = useRef<boolean>(isOffline);
+  isOfflineRef.current = isOffline;
 
   const updateTableByNumber = useCallback(
     (tableNum: number, updater: (prev: TableOrderState) => TableOrderState) => {
-      const serverTicket = activeTicketByTable.get(tableNum) ?? null;
+      const serverTicket = activeTicketByTableRef.current.get(tableNum) ?? null;
       if (serverTicket) {
         setPendingEditsByTicketId((prevMap) => {
           const base = prevMap[serverTicket.id] ?? mapServerTicketToTableState(serverTicket);
@@ -408,7 +554,7 @@ export function WaiterPage() {
         }));
       }
     },
-    [activeTicketByTable]
+    []
   );
 
   const updateCurrentTable = useCallback(
@@ -418,10 +564,20 @@ export function WaiterPage() {
     [activeTable, updateTableByNumber]
   );
 
+  const notifySendSuccess = useCallback((noticeId: string, text: string) => {
+    setJustSentNotice({ id: noticeId, text });
+    setSendPulse((n) => n + 1);
+    if (justSentTimerRef.current) window.clearTimeout(justSentTimerRef.current);
+    justSentTimerRef.current = window.setTimeout(() => setJustSentNotice(null), 2800);
+    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      navigator.vibrate?.(40);
+    }
+  }, []);
+
   const persistTicketUpdate = useCallback(
     async (serverTicket: TicketWithItems, stateToPersist: TableOrderState) => {
-      if (isOffline) {
-        setActionError('Cannot send while offline. Reconnect first.');
+      if (isOfflineRef.current) {
+        setActionError("You're offline, so nothing was sent. Reconnect, then send again.");
         return;
       }
       if (isSubmittingRef.current) return;
@@ -451,28 +607,44 @@ export function WaiterPage() {
           return next;
         });
 
-        setJustSentNotice({
-          id: `${updated.id}-${updated.revision}`,
-          text: `Update sent for Table ${updated.table_number} · Rev ${updated.revision}`,
-        });
-        if (justSentTimerRef.current) window.clearTimeout(justSentTimerRef.current);
-        justSentTimerRef.current = window.setTimeout(() => setJustSentNotice(null), 2800);
-
-        if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-          navigator.vibrate?.(40);
-        }
+        notifySendSuccess(
+          `${updated.id}-${updated.revision}`,
+          `Update sent for table ${updated.table_number} (rev ${updated.revision})`
+        );
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to send order update';
-        setActionError(message);
-        if (/already started/i.test(message)) {
+        const isAlreadyStartedConflict =
+          (err instanceof ApiError && err.code === 'ALREADY_STARTED') ||
+          /already started/i.test(message);
+        if (isAlreadyStartedConflict) {
           void refreshTickets();
+          const dishMatch = message.match(/already started\s+(.+?)\./i)?.[1] ?? 'an item';
+          setAlreadyStartedPrompt({
+            lineId: serverTicket.id,
+            dishName: dishMatch,
+            actionLabel: 'Send pending changes to the kitchen',
+            pendingAction: () => {
+              const latestTicket =
+                activeTicketByTableRef.current.get(stateToPersist.tableNumber) ?? serverTicket;
+              const latestState =
+                tablesRef.current[stateToPersist.tableNumber] ?? stateToPersist;
+              const confirmedState: TableOrderState = {
+                ...latestState,
+                alreadyStartedConfirmed: true,
+              };
+              updateTableByNumber(stateToPersist.tableNumber, () => confirmedState);
+              void persistTicketUpdate(latestTicket, confirmedState);
+            },
+          });
+        } else {
+          setActionError(message);
         }
       } finally {
         isSubmittingRef.current = false;
         setIsSubmitting(false);
       }
     },
-    [applyTicketLocally, isOffline, refreshTickets]
+    [applyTicketLocally, notifySendSuccess, refreshTickets, updateTableByNumber]
   );
 
   const applyParseResult = useCallback(
@@ -483,10 +655,10 @@ export function WaiterPage() {
       overrideBaseLines?: WaiterOrderLine[],
       targetTableNum?: number
     ) => {
-      const tableNum = targetTableNum ?? activeTable;
-      const targetServerTicket = activeTicketByTable.get(tableNum) ?? null;
+      const tableNum = targetTableNum ?? activeTableRef.current;
+      const targetServerTicket = activeTicketByTableRef.current.get(tableNum) ?? null;
       const targetIsSent = Boolean(targetServerTicket);
-      const currentSnapshot = tables[tableNum] ?? createEmptyTableState(tableNum);
+      const currentSnapshot = tablesRef.current[tableNum] ?? createEmptyTableState(tableNum);
       const sourceLines = (overrideBaseLines ?? currentSnapshot.lines).map((l) => ({
         ...l,
         modifiers: [...l.modifiers],
@@ -513,8 +685,14 @@ export function WaiterPage() {
         if (!line || line.itemStatus !== 'preparing') return false;
         if (op.op === 'remove_item') return true;
         if (op.op === 'update_quantity') return line.quantity !== op.quantity;
-        if (op.op === 'add_modifier') return !line.modifiers.includes(op.modifier);
-        if (op.op === 'remove_modifier') return line.modifiers.includes(op.modifier);
+        if (op.op === 'add_modifier') {
+          const modLower = op.modifier.toLowerCase();
+          return !line.modifiers.some((m) => m.toLowerCase() === modLower);
+        }
+        if (op.op === 'remove_modifier') {
+          const modLower = op.modifier.toLowerCase();
+          return line.modifiers.some((m) => m.toLowerCase() === modLower);
+        }
         return false;
       };
 
@@ -562,19 +740,23 @@ export function WaiterPage() {
 
         for (const op of ops) {
           if (op.op === 'add_item') {
-            const existing = nextLines.find(
+            const existingIdx = nextLines.findIndex(
               (l) =>
                 l.menuItemId === op.menu_item_id &&
                 (l.itemStatus === 'new' || l.itemStatus === 'acknowledged') &&
                 l.modifiers.length === op.modifiers.length &&
-                op.modifiers.every((m) => l.modifiers.includes(m))
+                op.modifiers.every((m) =>
+                  l.modifiers.some((lm) => lm.toLowerCase() === m.toLowerCase())
+                )
             );
-            if (existing) {
-              existing.quantity += op.quantity;
-              if (targetIsSent && existing.changeMarker === 'none') {
-                existing.changeMarker = 'changed';
-                existing.changeNote = `Qty ${existing.quantity}`;
-              }
+            if (existingIdx !== -1) {
+              const existing = nextLines[existingIdx];
+              const nextQty = existing.quantity + op.quantity;
+              nextLines[existingIdx] = markLineChanged(
+                { ...existing, quantity: nextQty },
+                targetIsSent,
+                `Qty ${nextQty}`
+              );
             } else {
               nextLines.push({
                 lineId: makeLineId(),
@@ -589,12 +771,15 @@ export function WaiterPage() {
             touched = true;
           } else if (op.op === 'update_quantity') {
             const target = findTargetLine(nextLines, op.target);
-            if (target) {
-              target.quantity = op.quantity;
-              if (targetIsSent && target.changeMarker === 'none') {
-                target.changeMarker = 'changed';
-                target.changeNote = `Qty ${op.quantity}`;
-              }
+            if (target && target.quantity !== op.quantity) {
+              Object.assign(
+                target,
+                markLineChanged(
+                  { ...target, quantity: op.quantity },
+                  targetIsSent,
+                  `Qty ${op.quantity}`
+                )
+              );
               touched = true;
             }
           } else if (op.op === 'remove_item') {
@@ -612,23 +797,36 @@ export function WaiterPage() {
             }
           } else if (op.op === 'add_modifier') {
             const target = findTargetLine(nextLines, op.target);
-            if (target && !target.modifiers.includes(op.modifier)) {
-              target.modifiers.push(op.modifier);
-              if (targetIsSent && target.changeMarker === 'none') {
-                target.changeMarker = 'changed';
-                target.changeNote = `+ ${op.modifier}`;
-              }
+            const opModLower = op.modifier.toLowerCase();
+            if (target && !target.modifiers.some((m) => m.toLowerCase() === opModLower)) {
+              Object.assign(
+                target,
+                markLineChanged(
+                  { ...target, modifiers: [...target.modifiers, op.modifier] },
+                  targetIsSent,
+                  `+ ${op.modifier}`
+                )
+              );
               touched = true;
             }
           } else if (op.op === 'remove_modifier') {
             const target = findTargetLine(nextLines, op.target);
             if (target) {
-              target.modifiers = target.modifiers.filter((m) => m !== op.modifier);
-              if (targetIsSent && target.changeMarker === 'none') {
-                target.changeMarker = 'changed';
-                target.changeNote = `- ${op.modifier}`;
+              const opModLower = op.modifier.toLowerCase();
+              const filteredMods = target.modifiers.filter(
+                (m) => m.toLowerCase() !== opModLower
+              );
+              if (filteredMods.length < target.modifiers.length) {
+                Object.assign(
+                  target,
+                  markLineChanged(
+                    { ...target, modifiers: filteredMods },
+                    targetIsSent,
+                    `- ${op.modifier}`
+                  )
+                );
+                touched = true;
               }
-              touched = true;
             }
           }
         }
@@ -680,29 +878,32 @@ export function WaiterPage() {
           )
         );
         const firstEntry = guardedOps[0];
+        setModifierPickerLineId(null);
         setAlreadyStartedPrompt({
           lineId: firstEntry.line.lineId,
           dishName: uniqueDishes.join(' & '),
           actionLabel: guardedOps.map((g) => g.summary).join('; '),
           pendingAction: () => {
+            const latestTicket = activeTicketByTableRef.current.get(tableNum) ?? null;
+            const latestState = tablesRef.current[tableNum] ?? nextImmediateState;
             const { nextLines: afterGuardedLines } = applyOpsToLines(
-              nextImmediateState.lines,
+              latestState.lines,
               guardedOps.map((g) => g.op)
             );
             const confirmedState: TableOrderState = {
-              ...nextImmediateState,
+              ...latestState,
               lines: afterGuardedLines,
-              hasUnsentEdits: targetIsSent ? true : nextImmediateState.hasUnsentEdits,
+              hasUnsentEdits: latestTicket ? true : latestState.hasUnsentEdits,
               alreadyStartedConfirmed: true,
             };
             updateTableByNumber(tableNum, () => confirmedState);
             if (
-              targetServerTicket &&
-              !isOffline &&
+              latestTicket &&
+              !isOfflineRef.current &&
               !confirmedState.question &&
               (confirmedState.unsupportedModifiers?.length ?? 0) === 0
             ) {
-              void persistTicketUpdate(targetServerTicket, confirmedState);
+              void persistTicketUpdate(latestTicket, confirmedState);
             }
           },
         });
@@ -710,19 +911,10 @@ export function WaiterPage() {
 
       setMicState(nextMicState);
       if (spokenPrompt) {
-        speakQuestion(spokenPrompt, isMuted);
+        speakQuestion(spokenPrompt, isMutedRef.current);
       }
     },
-    [
-      activeTable,
-      activeTicketByTable,
-      isMuted,
-      isOffline,
-      menuById,
-      persistTicketUpdate,
-      tables,
-      updateTableByNumber,
-    ]
+    [menuById, persistTicketUpdate, updateTableByNumber]
   );
 
   const processTranscript = useCallback(
@@ -731,22 +923,27 @@ export function WaiterPage() {
       if (!trimmed || isParsingRef.current) return;
 
       if (menu.length === 0) {
-        setActionError('Menu not loaded from Supabase yet. Retry connection first.');
+        setActionError("The menu hasn't loaded yet. Tap Retry to reconnect.");
         return;
       }
 
+      if (micStateRef.current === 'listening') {
+        getActiveSpeechProvider()?.stopListening();
+      }
+
       const spokenTable = extractSpokenTableNumber(trimmed);
-      const targetTableNum = spokenTable ?? activeTable;
-      if (targetTableNum !== activeTable) {
+      const currentActive = activeTableRef.current;
+      const targetTableNum = spokenTable ?? currentActive;
+      if (targetTableNum !== currentActive) {
         setActiveTable(targetTableNum);
       }
-      const targetTableState = tables[targetTableNum] ?? createEmptyTableState(targetTableNum);
+      const targetTableState =
+        tablesRef.current[targetTableNum] ?? createEmptyTableState(targetTableNum);
 
       isParsingRef.current = true;
       setActionError(null);
       setErrorDiagnostic(null);
       setRevealedAlternatives({});
-      setLastSubmittedTranscript(trimmed);
       setMicState('thinking');
 
       const baseLinesSnapshot = targetTableState.lines.map((l) => ({
@@ -767,13 +964,16 @@ export function WaiterPage() {
           })),
         });
         const hasQuestion = result.operations.some((op) => op.op === 'ask_question');
-        clarificationSessionRef.current = hasQuestion
-          ? {
-              originalTranscript: trimmed,
-              baseLines: baseLinesSnapshot,
-              answers: [],
-            }
-          : null;
+        if (hasQuestion) {
+          clarificationSessionsRef.current[targetTableNum] = {
+            tableNumber: targetTableNum,
+            originalTranscript: trimmed,
+            baseLines: baseLinesSnapshot,
+            answers: [],
+          };
+        } else {
+          delete clarificationSessionsRef.current[targetTableNum];
+        }
 
         const elapsedSec = Math.max(0.1, Number((result.processed_ms / 1000).toFixed(1)));
         applyParseResult(trimmed, result, elapsedSec, baseLinesSnapshot, targetTableNum);
@@ -787,7 +987,7 @@ export function WaiterPage() {
         isParsingRef.current = false;
       }
     },
-    [activeTable, applyParseResult, menu.length, tables]
+    [applyParseResult, getActiveSpeechProvider, menu.length]
   );
 
   const handleMicTap = async () => {
@@ -797,7 +997,13 @@ export function WaiterPage() {
     if (!provider) return;
 
     if (micState === 'listening') {
-      provider.stopListening();
+      if (micPromptPendingRef.current) {
+        micPromptPendingRef.current = false;
+        provider.stopListening();
+        setMicState(currentTable.question ? 'asking' : 'idle');
+      } else {
+        provider.stopListening();
+      }
       return;
     }
 
@@ -806,16 +1012,19 @@ export function WaiterPage() {
     setCanFallbackToBrowser(false);
     setRecordingSeconds(0);
     setMicState('listening');
+    micPromptPendingRef.current = true;
 
     try {
       await provider.startListening(languageHint);
     } catch (err) {
       setMicState('error');
-      setActionError('Could not start microphone capture. Try Browser STT or Type instead.');
+      setActionError("The mic didn't start. Switch to browser speech, or type the order.");
       setErrorDiagnostic(
         err instanceof Error ? `${err.name}: ${err.message}` : String(err)
       );
       setCanFallbackToBrowser(sttProvider !== 'browser' && browserSttSupported);
+    } finally {
+      micPromptPendingRef.current = false;
     }
   };
 
@@ -825,11 +1034,7 @@ export function WaiterPage() {
 
     // If a clarification question is pending, match spoken/edited answer to an option if applicable
     if (currentTable.question) {
-      const matchedOpt = currentTable.question.options.find(
-        (opt) =>
-          opt.toLowerCase().includes(text.toLowerCase()) ||
-          text.toLowerCase().includes(opt.toLowerCase().replace(/\s+dosa$/i, ''))
-      );
+      const matchedOpt = matchQuestionOption(text, currentTable.question.options);
       if (matchedOpt) {
         setPendingTranscript(null);
         setPendingProvider(null);
@@ -851,6 +1056,7 @@ export function WaiterPage() {
 
   const handleToggleSttProvider = () => {
     if (micState === 'listening' || micState === 'thinking') return;
+    userChoseSttRef.current = true;
     if (sttProvider === 'sarvam' && browserSttSupported) {
       setSttProvider('browser');
     } else {
@@ -869,27 +1075,28 @@ export function WaiterPage() {
   ) => {
     if (line.itemStatus === 'preparing') {
       const dish = menuById.get(line.menuItemId);
-      const targetTableNum = activeTable;
-      const serverTicket = activeTicketByTable.get(targetTableNum) ?? null;
+      const targetTableNum = activeTableRef.current;
 
+      setModifierPickerLineId(null);
       setAlreadyStartedPrompt({
         lineId: line.lineId,
         dishName: dish?.name ?? line.menuItemId,
         actionLabel,
         pendingAction: () => {
-          const baseState = tables[targetTableNum] ?? createEmptyTableState(targetTableNum);
+          const latestTicket = activeTicketByTableRef.current.get(targetTableNum) ?? null;
+          const baseState = tablesRef.current[targetTableNum] ?? createEmptyTableState(targetTableNum);
           const nextState: TableOrderState = {
             ...computeUpdatedState(baseState),
             alreadyStartedConfirmed: true,
           };
           updateTableByNumber(targetTableNum, () => nextState);
           if (
-            serverTicket &&
-            !isOffline &&
+            latestTicket &&
+            !isOfflineRef.current &&
             !nextState.question &&
             (nextState.unsupportedModifiers?.length ?? 0) === 0
           ) {
-            void persistTicketUpdate(serverTicket, nextState);
+            void persistTicketUpdate(latestTicket, nextState);
           }
         },
       });
@@ -898,35 +1105,118 @@ export function WaiterPage() {
     updateCurrentTable(computeUpdatedState);
   };
 
+  const applyUnsupportedModifierChoice = (
+    report: UnsupportedModifierReport,
+    nextModifier: string,
+    splitSingleUnit = report.quantity === 1
+  ) => {
+    const nextModLower = nextModifier.toLowerCase();
+    const tableNum = activeTableRef.current;
+    const tableSent = Boolean(activeTicketByTableRef.current.get(tableNum));
+    const currentLines = tablesRef.current[tableNum]?.lines ?? currentTable.lines;
+    const targetLine = currentLines.find(
+      (l) =>
+        l.menuItemId === report.menu_item_id &&
+        l.itemStatus !== 'removed' &&
+        !l.modifiers.some((m) => m.toLowerCase() === nextModLower)
+    );
+    const shouldSplit = Boolean(splitSingleUnit && targetLine && targetLine.quantity > 1);
+
+    const applyChoice = (prev: TableOrderState): TableOrderState => {
+      let nextLines: WaiterOrderLine[];
+      if (targetLine && shouldSplit) {
+        const splitLine: WaiterOrderLine = {
+          lineId: makeLineId(),
+          menuItemId: targetLine.menuItemId,
+          quantity: 1,
+          modifiers: [...targetLine.modifiers, nextModifier],
+          itemStatus: 'new',
+          changeMarker: tableSent ? 'new' : 'none',
+          changeNote: tableSent ? 'New item' : undefined,
+        };
+        nextLines = prev.lines.flatMap((l) =>
+          l.lineId === targetLine.lineId
+            ? [
+                markLineChanged(
+                  { ...l, quantity: l.quantity - 1 },
+                  tableSent,
+                  `Qty ${l.quantity - 1}`
+                ),
+                splitLine,
+              ]
+            : [l]
+        );
+      } else {
+        nextLines = prev.lines.map((l) =>
+          (targetLine ? l.lineId === targetLine.lineId : l.menuItemId === report.menu_item_id) &&
+          l.itemStatus !== 'removed' &&
+          !l.modifiers.some((m) => m.toLowerCase() === nextModLower)
+            ? markLineChanged(
+                { ...l, modifiers: [...l.modifiers, nextModifier] },
+                tableSent,
+                `+ ${nextModifier}`
+              )
+            : l
+        );
+      }
+
+      return {
+        ...prev,
+        hasUnsentEdits: tableSent ? true : prev.hasUnsentEdits,
+        lines: nextLines,
+        unsupportedModifiers: (prev.unsupportedModifiers ?? []).filter(
+          (u) => !(u.menu_item_id === report.menu_item_id && u.modifier === report.modifier)
+        ),
+      };
+    };
+
+    if (targetLine) {
+      guardStartedItem(
+        targetLine,
+        shouldSplit ? `Split 1 with "${nextModifier}"` : `Add "${nextModifier}"`,
+        applyChoice
+      );
+    } else {
+      updateCurrentTable(applyChoice);
+    }
+  };
+
   const handleIncrement = (lineId: string) => {
-    const target = currentTable.lines.find((l) => l.lineId === lineId);
+    const tableNum = activeTableRef.current;
+    const target = tablesRef.current[tableNum]?.lines.find((l) => l.lineId === lineId);
     if (!target) return;
 
+    const tableSent = Boolean(activeTicketByTableRef.current.get(tableNum));
     guardStartedItem(target, `Increase quantity to ${target.quantity + 1}`, (prev) => ({
       ...prev,
-      hasUnsentEdits: isSentTicket ? true : prev.hasUnsentEdits,
+      hasUnsentEdits: tableSent ? true : prev.hasUnsentEdits,
       lines: prev.lines.map((l) =>
         l.lineId === lineId
-          ? {
-              ...l,
-              quantity: l.quantity + 1,
-              changeMarker: isSentTicket && l.changeMarker === 'none' ? 'changed' : l.changeMarker,
-              changeNote: isSentTicket ? `Qty ${l.quantity + 1}` : l.changeNote,
-            }
+          ? markLineChanged({ ...l, quantity: l.quantity + 1 }, tableSent, `Qty ${l.quantity + 1}`)
           : l
       ),
     }));
   };
 
-  const handleDecrement = (line: WaiterOrderLine) => {
+  const handleDecrement = (lineId: string) => {
+    const tableNum = activeTableRef.current;
+    const target = tablesRef.current[tableNum]?.lines.find(
+      (l) => l.lineId === lineId && l.itemStatus !== 'removed'
+    );
+    if (!target) return;
+
+    const tableSent = Boolean(activeTicketByTableRef.current.get(tableNum));
     const computeDecrement = (prev: TableOrderState): TableOrderState => {
-      if (line.quantity <= 1) {
-        if (isSentTicket) {
+      const current = prev.lines.find((l) => l.lineId === lineId && l.itemStatus !== 'removed');
+      if (!current) return prev;
+
+      if (current.quantity <= 1) {
+        if (tableSent) {
           return {
             ...prev,
             hasUnsentEdits: true,
             lines: prev.lines.map((l) =>
-              l.lineId === line.lineId
+              l.lineId === lineId
                 ? {
                     ...l,
                     itemStatus: 'removed',
@@ -939,37 +1229,33 @@ export function WaiterPage() {
         }
         return {
           ...prev,
-          lines: prev.lines.filter((l) => l.lineId !== line.lineId),
+          lines: prev.lines.filter((l) => l.lineId !== lineId),
         };
       }
 
+      const nextQty = current.quantity - 1;
       return {
         ...prev,
-        hasUnsentEdits: isSentTicket ? true : prev.hasUnsentEdits,
+        hasUnsentEdits: tableSent ? true : prev.hasUnsentEdits,
         lines: prev.lines.map((l) =>
-          l.lineId === line.lineId
-            ? {
-                ...l,
-                quantity: l.quantity - 1,
-                changeMarker:
-                  isSentTicket && l.changeMarker === 'none' ? 'changed' : l.changeMarker,
-                changeNote: isSentTicket ? `Qty ${l.quantity - 1}` : l.changeNote,
-              }
+          l.lineId === lineId
+            ? markLineChanged({ ...l, quantity: nextQty }, tableSent, `Qty ${nextQty}`)
             : l
         ),
       };
     };
 
-    if (line.quantity <= 1) {
-      guardStartedItem(line, 'Remove item', computeDecrement);
+    if (target.quantity <= 1) {
+      guardStartedItem(target, 'Remove item', computeDecrement);
     } else {
-      guardStartedItem(line, `Reduce quantity to ${line.quantity - 1}`, computeDecrement);
+      guardStartedItem(target, `Reduce quantity to ${target.quantity - 1}`, computeDecrement);
     }
   };
 
   const handleRemoveLine = (line: WaiterOrderLine) => {
+    const tableSent = Boolean(activeTicketByTableRef.current.get(activeTableRef.current));
     guardStartedItem(line, 'Remove item', (prev) => {
-      if (isSentTicket) {
+      if (tableSent) {
         return {
           ...prev,
           hasUnsentEdits: true,
@@ -993,18 +1279,17 @@ export function WaiterPage() {
   };
 
   const handleRemoveModifier = (line: WaiterOrderLine, modifier: string) => {
+    const tableSent = Boolean(activeTicketByTableRef.current.get(activeTableRef.current));
     guardStartedItem(line, `Remove "${modifier}"`, (prev) => ({
       ...prev,
-      hasUnsentEdits: isSentTicket ? true : prev.hasUnsentEdits,
+      hasUnsentEdits: tableSent ? true : prev.hasUnsentEdits,
       lines: prev.lines.map((l) =>
         l.lineId === line.lineId
-          ? {
-              ...l,
-              modifiers: l.modifiers.filter((m) => m !== modifier),
-              changeMarker:
-                isSentTicket && l.changeMarker === 'none' ? 'changed' : l.changeMarker,
-              changeNote: isSentTicket ? `Removed ${modifier}` : l.changeNote,
-            }
+          ? markLineChanged(
+              { ...l, modifiers: l.modifiers.filter((m) => m !== modifier) },
+              tableSent,
+              `Removed ${modifier}`
+            )
           : l
       ),
     }));
@@ -1020,32 +1305,34 @@ export function WaiterPage() {
       return;
     }
 
+    const tableSent = Boolean(activeTicketByTableRef.current.get(activeTableRef.current));
     guardStartedItem(target, `Add "${modifier}"`, (prev) => ({
       ...prev,
-      hasUnsentEdits: isSentTicket ? true : prev.hasUnsentEdits,
+      hasUnsentEdits: tableSent ? true : prev.hasUnsentEdits,
       lines: prev.lines.map((l) =>
         l.lineId === lineId
-          ? {
-              ...l,
-              modifiers: [...l.modifiers, modifier],
-              changeMarker:
-                isSentTicket && l.changeMarker === 'none' ? 'changed' : l.changeMarker,
-              changeNote: isSentTicket ? `+ ${modifier}` : l.changeNote,
-            }
+          ? markLineChanged(
+              { ...l, modifiers: [...l.modifiers, modifier] },
+              tableSent,
+              `+ ${modifier}`
+            )
           : l
       ),
     }));
   };
 
   const handleSelectQuestionOption = async (option: string) => {
-    const session = clarificationSessionRef.current;
-    const currentQ = currentTable.question;
+    const tableNum = activeTableRef.current;
+    const session = clarificationSessionsRef.current[tableNum];
+    const currentQ = (tablesRef.current[tableNum] ?? currentTable).question;
 
     if (!session || !currentQ) {
+      delete clarificationSessionsRef.current[tableNum];
       const matched = menu.find(
         (m) => m.name.toLowerCase() === option.toLowerCase() && m.available
       );
-      updateCurrentTable((prev) => {
+      const tableSent = Boolean(activeTicketByTableRef.current.get(tableNum));
+      updateTableByNumber(tableNum, (prev) => {
         const nextLines = [...prev.lines];
         if (matched) {
           nextLines.push({
@@ -1054,15 +1341,15 @@ export function WaiterPage() {
             quantity: 1,
             modifiers: [],
             itemStatus: 'new',
-            changeMarker: isSentTicket ? 'new' : 'none',
-            changeNote: isSentTicket ? 'New item' : undefined,
+            changeMarker: tableSent ? 'new' : 'none',
+            changeNote: tableSent ? 'New item' : undefined,
           });
         }
         return {
           ...prev,
           question: null,
           lines: nextLines,
-          hasUnsentEdits: isSentTicket && Boolean(matched) ? true : prev.hasUnsentEdits,
+          hasUnsentEdits: tableSent && Boolean(matched) ? true : prev.hasUnsentEdits,
         };
       });
       setMicState('idle');
@@ -1074,6 +1361,9 @@ export function WaiterPage() {
     setMicState('thinking');
     setActionError(null);
 
+    const targetTableNum = session.tableNumber;
+    const liveServerTicket = activeTicketByTableRef.current.get(targetTableNum) ?? null;
+    const syncedBaseLines = mergeServerItemStatuses(session.baseLines, liveServerTicket);
     const nextAnswers = [...session.answers, { question: currentQ.question, answer: option }];
     const clarificationNote = nextAnswers
       .map((a) => `${a.question} -> ${a.answer}`)
@@ -1083,8 +1373,8 @@ export function WaiterPage() {
     try {
       const result = await parseTranscript({
         transcript: reprocessedTranscript,
-        table_number: activeTable,
-        current_draft_or_ticket: session.baseLines.map((l) => ({
+        table_number: targetTableNum,
+        current_draft_or_ticket: syncedBaseLines.map((l) => ({
           line_id: l.lineId,
           menu_item_id: l.menuItemId,
           quantity: l.quantity,
@@ -1094,12 +1384,24 @@ export function WaiterPage() {
       });
 
       const hasAnotherQuestion = result.operations.some((op) => op.op === 'ask_question');
-      clarificationSessionRef.current = hasAnotherQuestion
-        ? { ...session, answers: nextAnswers }
-        : null;
+      if (hasAnotherQuestion) {
+        clarificationSessionsRef.current[targetTableNum] = {
+          ...session,
+          baseLines: syncedBaseLines,
+          answers: nextAnswers,
+        };
+      } else {
+        delete clarificationSessionsRef.current[targetTableNum];
+      }
 
       const elapsedSec = Math.max(0.1, Number((result.processed_ms / 1000).toFixed(1)));
-      applyParseResult(session.originalTranscript, result, elapsedSec, session.baseLines);
+      applyParseResult(
+        session.originalTranscript,
+        result,
+        elapsedSec,
+        syncedBaseLines,
+        targetTableNum
+      );
     } catch (err) {
       setMicState('error');
       setActionError(
@@ -1115,17 +1417,35 @@ export function WaiterPage() {
       (m) => m.name.toLowerCase() === alternativeName.toLowerCase() && m.available
     );
     updateCurrentTable((prev) => {
-      const nextLines = [...prev.lines];
+      let nextLines = [...prev.lines];
       if (altItem) {
-        nextLines.push({
-          lineId: makeLineId(),
-          menuItemId: altItem.id,
-          quantity: 1,
-          modifiers: [],
-          itemStatus: 'new',
-          changeMarker: isSentTicket ? 'new' : 'none',
-          changeNote: isSentTicket ? 'New item' : undefined,
-        });
+        const existing = nextLines.find(
+          (l) =>
+            l.menuItemId === altItem.id &&
+            (l.itemStatus === 'new' || l.itemStatus === 'acknowledged') &&
+            l.modifiers.length === 0
+        );
+        if (existing) {
+          nextLines = nextLines.map((l) =>
+            l.lineId === existing.lineId
+              ? markLineChanged(
+                  { ...l, quantity: l.quantity + 1 },
+                  isSentTicket,
+                  `Qty ${l.quantity + 1}`
+                )
+              : l
+          );
+        } else {
+          nextLines.push({
+            lineId: makeLineId(),
+            menuItemId: altItem.id,
+            quantity: 1,
+            modifiers: [],
+            itemStatus: 'new',
+            changeMarker: isSentTicket ? 'new' : 'none',
+            changeNote: isSentTicket ? 'New item' : undefined,
+          });
+        }
       }
       return {
         ...prev,
@@ -1151,13 +1471,11 @@ export function WaiterPage() {
           hasUnsentEdits: isSentTicket ? true : prev.hasUnsentEdits,
           lines: prev.lines.map((l) =>
             l.lineId === existing.lineId
-              ? {
-                  ...l,
-                  quantity: l.quantity + 1,
-                  changeMarker:
-                    isSentTicket && l.changeMarker === 'none' ? 'changed' : l.changeMarker,
-                  changeNote: isSentTicket ? `Qty ${l.quantity + 1}` : l.changeNote,
-                }
+              ? markLineChanged(
+                  { ...l, quantity: l.quantity + 1 },
+                  isSentTicket,
+                  `Qty ${l.quantity + 1}`
+                )
               : l
           ),
         };
@@ -1186,12 +1504,12 @@ export function WaiterPage() {
         (l) => l.menuItemId === item.id && (l.itemStatus === 'new' || l.itemStatus === 'acknowledged')
       ) ?? currentTable.lines.find((l) => l.menuItemId === item.id && l.itemStatus !== 'removed');
     if (!editableLine) return;
-    handleDecrement(editableLine);
+    handleDecrement(editableLine.lineId);
   };
 
   const handleSendToKitchen = async () => {
     if (isOffline) {
-      setActionError('Cannot send while offline. Reconnect first.');
+      setActionError("You're offline, so nothing was sent. Reconnect, then send again.");
       return;
     }
     if (activeServerTicket) {
@@ -1223,18 +1541,9 @@ export function WaiterPage() {
         ...prev,
         [activeTable]: createEmptyTableState(activeTable),
       }));
-      setJustSentNotice({
-        id: created.id,
-        text: `Sent Table ${created.table_number} to Kitchen (Rev ${created.revision})`,
-      });
-      if (justSentTimerRef.current) window.clearTimeout(justSentTimerRef.current);
-      justSentTimerRef.current = window.setTimeout(() => setJustSentNotice(null), 2800);
-
-      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-        navigator.vibrate?.(40);
-      }
+      notifySendSuccess(created.id, `Table ${created.table_number} sent to the kitchen`);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to send order to Supabase');
+      setActionError(err instanceof Error ? err.message : "The order didn't reach the kitchen. Check the connection and send again.");
     } finally {
       isSubmittingRef.current = false;
       setIsSubmitting(false);
@@ -1251,15 +1560,16 @@ export function WaiterPage() {
         delete next[activeServerTicket.id];
         return next;
       });
-      await refreshTickets();
+      removeTicketLocally(activeServerTicket.id);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to clear table');
+      setActionError(err instanceof Error ? err.message : "The table wasn't cleared. Try again.");
     }
   };
 
   const handleDemoStateTrigger = (trigger: DemoStateTrigger) => {
     setActionError(null);
     setAlreadyStartedPrompt(null);
+    delete clarificationSessionsRef.current[activeTable];
 
     switch (trigger) {
       case 'empty':
@@ -1319,6 +1629,7 @@ export function WaiterPage() {
 
   const unsupportedCount = currentTable.unsupportedModifiers?.length ?? 0;
   const activeLines = currentTable.lines.filter((l) => l.itemStatus !== 'removed');
+  const visibleOrderLines = currentTable.lines.filter((l) => menuById.has(l.menuItemId));
   const hasUnavailableDraftLines =
     !isSentTicket && activeLines.some((l) => menuById.get(l.menuItemId)?.available === false);
   const orderTotal = activeLines.reduce((sum, l) => {
@@ -1326,7 +1637,8 @@ export function WaiterPage() {
     return sum + (item ? item.price * l.quantity : 0);
   }, 0);
   const canSend =
-    activeLines.length > 0 &&
+    (activeLines.length > 0 ||
+      (isSentTicket && currentTable.hasUnsentEdits && currentTable.lines.length > 0)) &&
     currentTable.question === null &&
     unsupportedCount === 0 &&
     !hasUnavailableDraftLines &&
@@ -1340,18 +1652,53 @@ export function WaiterPage() {
 
   const combinedError = actionError || syncError;
 
+  const tableStatus = (() => {
+    if (currentTable.ticketStatus === 'ready') {
+      return { text: 'Ready to serve', dot: 'bg-leaf', textClass: 'text-leaf-deep' };
+    }
+    if (isSentTicket) {
+      return {
+        text: `With the kitchen (rev ${currentTable.revision})`,
+        dot: 'bg-turmeric',
+        textClass: 'text-ink-2',
+      };
+    }
+    if (activeLines.length > 0) {
+      return { text: 'Draft, not sent yet', dot: 'bg-ink-3', textClass: 'text-ink-2' };
+    }
+    return { text: 'Free', dot: 'bg-steel-3', textClass: 'text-ink-3' };
+  })();
+
+  const availableDishCount = menu.filter((m) => m.available).length;
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
       transition={SD_MOTION.page}
-      className="sd-light-theme min-h-screen bg-[#E8E0D2] sm:py-4"
+      className="steel-canvas relative isolate min-h-screen overflow-x-clip sm:py-6"
     >
-      <div className="mx-auto flex min-h-screen w-full max-w-md flex-col bg-[#F5F0E7] shadow-xl sm:min-h-[calc(100vh-2rem)] sm:overflow-hidden sm:rounded-3xl sm:border sm:border-[#D8CFC0]">
+      <AmbientAura tone="light" />
+      <VoiceBackdrop
+        mode={micState === 'listening' ? 'listening' : micState === 'thinking' ? 'thinking' : 'idle'}
+        level={
+          micState === 'listening' && audioLevels.length > 0
+            ? audioLevels.reduce((a, b) => a + b, 0) / audioLevels.length
+            : 0
+        }
+      />
+      <div className="relative mx-auto flex min-h-screen w-full max-w-[440px] flex-col bg-steel/65 sm:bg-steel/90 sm:backdrop-blur-md sm:min-h-[calc(100vh-3rem)] sm:overflow-hidden sm:rounded-[36px] sm:shadow-lift sm:ring-1 sm:ring-steel-3">
         <TopBar
           tables={tables}
           activeTable={activeTable}
           onSelectTable={(num) => {
+            if (micStateRef.current === 'listening') {
+              getActiveSpeechProvider()?.stopListening();
+            }
+            micPromptPendingRef.current = false;
+            setModifierPickerLineId(null);
+            setRevealedAlternatives({});
             setActiveTable(num);
             setAlreadyStartedPrompt(null);
             setMicState(tables[num].question ? 'asking' : 'idle');
@@ -1359,100 +1706,79 @@ export function WaiterPage() {
           connectionStatus={connectionStatus}
           isMuted={isMuted}
           onToggleMute={() => setIsMuted((m) => !m)}
-          processedSeconds={currentTable.processedSeconds}
           onOpenDemoLab={() => setShowDemoDrawer(true)}
         />
 
-        {/* Scrollable Order Panel */}
-        <main className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
-          {/* Table Header + Sent Ticket Badge */}
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="sd-heading text-xl font-extrabold tracking-tight text-[#24231F]">
-                Table {currentTable.tableNumber}
-              </h2>
-              <p className="text-xs font-medium text-[#5E5A50]">
-                Waiter: {waiterName} · Live Supabase Sync
+        <main className="flex-1 space-y-4 px-5 pt-1 pb-6">
+          {/* Table heading */}
+          <div className="flex items-end justify-between gap-3">
+            <div className="min-w-0">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.h1
+                  key={currentTable.tableNumber}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  transition={SD_MOTION.card}
+                  className="font-wide text-[2.1rem] leading-none font-bold tracking-tight text-ink"
+                >
+                  <TypewriterText
+                    text={`Table ${currentTable.tableNumber}`}
+                    speedMs={35}
+                    cursorClassName="bg-turmeric"
+                  />
+                </motion.h1>
+              </AnimatePresence>
+              <p className={`mt-1.5 flex items-center gap-2 ${tableStatus.textClass}`}>
+                <span className={`h-2 w-2 rounded-full ${tableStatus.dot}`} aria-hidden="true" />
+                {tableStatus.text}
               </p>
             </div>
-
-            <div className="flex items-center gap-2">
-              {isSentTicket ? (
-                <>
-                  <Badge
-                    surface="light"
-                    tone={currentTable.ticketStatus === 'ready' ? 'sage' : 'terracotta'}
-                  >
-                    {currentTable.ticketStatus === 'ready' ? (
-                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    ) : (
-                      <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                    <span>
-                      {currentTable.ticketStatus === 'ready'
-                        ? `Ready · Rev ${currentTable.revision}`
-                        : `Sent · Rev ${currentTable.revision}`}
-                    </span>
-                  </Badge>
-                  {currentTable.ticketStatus === 'ready' && (
-                    <Button
-                      surface="light"
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => void handleClearTable()}
-                    >
-                      Clear
-                    </Button>
-                  )}
-                </>
-              ) : (
-                <Badge surface="light" tone="muted">
-                  Draft
-                </Badge>
-              )}
-              <Link
-                to="/"
-                className="text-xs font-semibold text-[#5E5A50] underline-offset-2 hover:text-[#24231F] hover:underline"
-              >
-                Home
-              </Link>
-            </div>
+            {(currentTable.ticketStatus === 'ready' ||
+              (isSentTicket && activeLines.length === 0 && !currentTable.hasUnsentEdits)) && (
+              <Button surface="light" variant="success" size="sm" onClick={() => void handleClearTable()}>
+                Clear table
+              </Button>
+            )}
           </div>
 
-          {/* 1-Handed Workspace Switcher: Order Summary vs Live Menu Quick Add */}
+          {/* Order / Menu switch */}
           <div
             role="tablist"
             aria-label="Waiter workspace mode"
-            className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#E2DACD] bg-[#EDE5D8] p-1"
+            className="glass-track grid grid-cols-2 rounded-2xl p-1"
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeWaiterTab === 'order'}
-              onClick={() => setActiveWaiterTab('order')}
-              className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl text-xs font-extrabold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D97745] ${
-                activeWaiterTab === 'order'
-                  ? 'bg-[#FDFBF7] text-[#24231F] shadow-xs'
-                  : 'text-[#5E5A50] hover:text-[#24231F]'
-              }`}
-            >
-              <ClipboardList className="h-3.5 w-3.5 text-[#D97745]" aria-hidden="true" />
-              <span>Order ({activeLines.length})</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeWaiterTab === 'menu'}
-              onClick={() => setActiveWaiterTab('menu')}
-              className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl text-xs font-extrabold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D97745] ${
-                activeWaiterTab === 'menu'
-                  ? 'bg-[#FDFBF7] text-[#24231F] shadow-xs'
-                  : 'text-[#5E5A50] hover:text-[#24231F]'
-              }`}
-            >
-              <UtensilsCrossed className="h-3.5 w-3.5 text-[#D97745]" aria-hidden="true" />
-              <span>Quick Menu ({menu.filter((m) => m.available).length})</span>
-            </button>
+            {(
+              [
+                { id: 'order', label: 'Order', count: activeLines.length },
+                { id: 'menu', label: 'Menu', count: availableDishCount },
+              ] as const
+            ).map((tab) => {
+              const selected = activeWaiterTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setActiveWaiterTab(tab.id)}
+                  className={`relative inline-flex min-h-11 items-center justify-center gap-2 rounded-xl font-semibold transition-colors ${
+                    selected ? 'text-ink' : 'text-ink-2 hover:text-ink'
+                  }`}
+                >
+                  {selected && (
+                    <motion.span
+                      layoutId="sd-waiter-tab"
+                      transition={SD_MOTION.spring}
+                      className="glass-pill absolute inset-0 rounded-xl"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative">{tab.label}</span>
+                  <span className="relative tnum text-ink-3">{tab.count}</span>
+                </button>
+              );
+            })}
           </div>
 
           <AnimatePresence>
@@ -1460,19 +1786,18 @@ export function WaiterPage() {
               <Notification
                 key={justSentNotice.id}
                 surface="light"
-                tone="sage"
+                tone="leaf"
                 title={justSentNotice.text}
                 onDismiss={() => setJustSentNotice(null)}
               />
             )}
           </AnimatePresence>
 
-          {/* Alerts / Kitchen Responses / Unavailable / Unknown / Already Started */}
-          <AlertBanners
+                    <AlertBanners
             isOffline={isOffline}
             onReconnect={() => void reload()}
             errorMessage={combinedError}
-            errorTitle={syncError ? 'Supabase Sync Error' : 'Voice / Action Error'}
+            errorTitle={syncError ? "Can't reach the order server" : "Couldn't process that"}
             errorDiagnostic={!syncError ? errorDiagnostic : null}
             onRetryError={() => {
               if (syncError) {
@@ -1518,73 +1843,16 @@ export function WaiterPage() {
               updateCurrentTable((prev) => ({ ...prev, unknownItems: [] }))
             }
             unsupportedModifiers={currentTable.unsupportedModifiers ?? []}
-            onKeepSpecialNote={(report) => {
-              const noteMod = `Special note: ${report.modifier}`;
-              const targetLine = currentTable.lines.find(
-                (l) =>
-                  l.menuItemId === report.menu_item_id &&
-                  l.itemStatus !== 'removed' &&
-                  !l.modifiers.includes(noteMod)
-              );
-              const applyNote = (prev: TableOrderState): TableOrderState => ({
-                ...prev,
-                hasUnsentEdits: isSentTicket ? true : prev.hasUnsentEdits,
-                lines: prev.lines.map((l) =>
-                  (targetLine ? l.lineId === targetLine.lineId : l.menuItemId === report.menu_item_id) &&
-                  l.itemStatus !== 'removed' &&
-                  !l.modifiers.includes(noteMod)
-                    ? {
-                        ...l,
-                        modifiers: [...l.modifiers, noteMod],
-                        changeMarker:
-                          isSentTicket && l.changeMarker === 'none' ? 'changed' : l.changeMarker,
-                        changeNote: isSentTicket ? `+ ${noteMod}` : l.changeNote,
-                      }
-                    : l
-                ),
-                unsupportedModifiers: (prev.unsupportedModifiers ?? []).filter(
-                  (u) => !(u.menu_item_id === report.menu_item_id && u.modifier === report.modifier)
-                ),
-              });
-              if (targetLine) {
-                guardStartedItem(targetLine, `Add "${noteMod}"`, applyNote);
-              } else {
-                updateCurrentTable(applyNote);
-              }
-            }}
-            onUseValidModifier={(report, validMod) => {
-              const targetLine = currentTable.lines.find(
-                (l) =>
-                  l.menuItemId === report.menu_item_id &&
-                  l.itemStatus !== 'removed' &&
-                  !l.modifiers.includes(validMod)
-              );
-              const applyMod = (prev: TableOrderState): TableOrderState => ({
-                ...prev,
-                hasUnsentEdits: isSentTicket ? true : prev.hasUnsentEdits,
-                lines: prev.lines.map((l) =>
-                  (targetLine ? l.lineId === targetLine.lineId : l.menuItemId === report.menu_item_id) &&
-                  l.itemStatus !== 'removed' &&
-                  !l.modifiers.includes(validMod)
-                    ? {
-                        ...l,
-                        modifiers: [...l.modifiers, validMod],
-                        changeMarker:
-                          isSentTicket && l.changeMarker === 'none' ? 'changed' : l.changeMarker,
-                        changeNote: isSentTicket ? `+ ${validMod}` : l.changeNote,
-                      }
-                    : l
-                ),
-                unsupportedModifiers: (prev.unsupportedModifiers ?? []).filter(
-                  (u) => !(u.menu_item_id === report.menu_item_id && u.modifier === report.modifier)
-                ),
-              });
-              if (targetLine) {
-                guardStartedItem(targetLine, `Add "${validMod}"`, applyMod);
-              } else {
-                updateCurrentTable(applyMod);
-              }
-            }}
+            onKeepSpecialNote={(report) =>
+              applyUnsupportedModifierChoice(
+                report,
+                `Special note: ${report.modifier}`,
+                report.quantity === 1
+              )
+            }
+            onUseValidModifier={(report, validMod) =>
+              applyUnsupportedModifierChoice(report, validMod, report.quantity === 1)
+            }
             onDismissUnsupportedModifier={(report) =>
               updateCurrentTable((prev) => ({
                 ...prev,
@@ -1603,75 +1871,109 @@ export function WaiterPage() {
             onCancelAlreadyStarted={() => setAlreadyStartedPrompt(null)}
           />
 
-          {/* Loading Skeletons or Order Lines or Designed Empty State or Quick Menu Browser */}
-          {loading ? (
-            <section aria-label="Loading orders" className="space-y-3">
-              {[0, 1].map((idx) => (
-                <Card key={idx} surface="light" className="p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="space-y-2 flex-1">
-                      <SkeletonBlock surface="light" className="h-5 w-40" />
-                      <SkeletonBlock surface="light" className="h-3.5 w-24" />
+          {/* Order pad or menu */}
+          <AnimatePresence mode="wait" initial={false}>
+            {loading ? (
+              <motion.div
+                key="loading"
+                aria-label="Loading orders"
+                exit={{ opacity: 0 }}
+                className="space-y-px overflow-hidden rounded-[24px] bg-paper ring-1 ring-steel-3"
+              >
+                {[0, 1, 2].map((idx) => (
+                  <div key={idx} className="flex items-center gap-3 px-5 py-4">
+                    <div className="flex-1 space-y-2">
+                      <SkeletonBlock className="h-5 w-40" />
+                      <SkeletonBlock className="h-4 w-16" />
                     </div>
-                    <SkeletonBlock surface="light" className="h-11 w-28" />
+                    <SkeletonBlock className="h-11 w-28 rounded-full" />
                   </div>
-                  <div className="flex gap-2 pt-1">
-                    <SkeletonBlock surface="light" className="h-8 w-20" />
-                    <SkeletonBlock surface="light" className="h-8 w-24" />
-                  </div>
-                </Card>
-              ))}
-            </section>
-          ) : activeWaiterTab === 'menu' ? (
-            <WaiterMenuBrowser
-              menu={menu}
-              orderLines={currentTable.lines}
-              onAddDish={handleQuickAddDish}
-              onDecrementDish={handleQuickDecrementDish}
-            />
-          ) : currentTable.lines.length === 0 ? (
-            <Card
-              surface="light"
-              animateIn
-              className="border-dashed border-[#CFC6B7] p-8 text-center"
-            >
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#F7E8DF] text-[#D97745]">
-                <ClipboardList className="h-7 w-7" aria-hidden="true" />
-              </div>
-              <h3 className="sd-heading mt-3 text-base font-extrabold text-[#24231F]">
-                Table {currentTable.tableNumber} has no items yet
-              </h3>
-              <p className="mt-1 text-xs leading-relaxed text-[#5E5A50]">
-                Tap the microphone below or use{' '}
-                <strong className="text-[#24231F]">Type instead</strong> /{' '}
-                <strong className="text-[#24231F]">Demo</strong> to build an order and send it to
-                the kitchen.
-              </p>
-            </Card>
-          ) : (
-            <section aria-label="Current order lines" className="space-y-3">
-              <AnimatePresence initial={false}>
-                {currentTable.lines.map((line) => {
-                  const item = menuById.get(line.menuItemId);
-                  if (!item) return null;
-                  return (
-                    <OrderLineCard
-                      key={line.lineId}
-                      line={line}
-                      menuItem={item}
-                      onIncrement={() => handleIncrement(line.lineId)}
-                      onDecrement={() => handleDecrement(line)}
-                      onRemoveLine={() => handleRemoveLine(line)}
-                      onRemoveModifier={(mod) => handleRemoveModifier(line, mod)}
-                      onOpenModifierPicker={() => setModifierPickerLineId(line.lineId)}
-                    />
-                  );
-                })}
-              </AnimatePresence>
-            </section>
-          )}
+                ))}
+              </motion.div>
+            ) : activeWaiterTab === 'menu' ? (
+              <motion.div
+                key="menu"
+                initial={{ opacity: 0, x: 24 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 24 }}
+                transition={SD_MOTION.card}
+              >
+                <WaiterMenuBrowser
+                  menu={menu}
+                  orderLines={currentTable.lines}
+                  onAddDish={handleQuickAddDish}
+                  onDecrementDish={handleQuickDecrementDish}
+                />
+              </motion.div>
+            ) : visibleOrderLines.length === 0 ? (
+              <motion.div
+                key={`empty-${currentTable.tableNumber}`}
+                initial={{ opacity: 0, scale: 0.96, y: 12 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, x: -24 }}
+                transition={SD_MOTION.card}
+                className="glass-paper relative overflow-hidden rounded-[24px] border-2 border-dashed border-steel-3 px-6 py-8"
+              >
+                <div className="mb-4 flex items-center justify-between">
+                  <span className="rounded-full bg-turmeric-tint px-3 py-1 text-xs font-bold text-[#6B4C00]">
+                    VOICE READY
+                  </span>
+                  <AcousticMotionGraphic />
+                </div>
+                <p className="font-wide text-[1.4rem] leading-tight font-bold text-ink">
+                  <TypewriterText
+                    text={`Nothing on table ${currentTable.tableNumber} yet`}
+                    speedMs={24}
+                    cursorClassName="bg-turmeric"
+                  />
+                </p>
+                <p className="mt-2 text-[1.05rem] leading-relaxed text-ink-2">
+                  Tap the mic and say the order the way the guest said it, in any mix of
+                  languages.
+                </p>
+                <p className="mt-3 rounded-xl border-l-2 border-turmeric bg-steel/60 py-2 pr-3 pl-3 text-[1.02rem] text-ink">
+                  &ldquo;<TypewriterText text="Ondu masala dose, no onion, eradu idli" delayMs={350} speedMs={24} />&rdquo;
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveWaiterTab('menu')}
+                  className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-paper px-4 font-semibold text-ink ring-1 ring-inset ring-steel-3 transition-colors hover:bg-turmeric hover:ring-turmeric"
+                >
+                  <UtensilsCrossed className="h-4 w-4" aria-hidden="true" />
+                  Pick from the menu instead
+                </button>
+              </motion.div>
+            ) : (
+              <motion.ul
+                key={`order-${currentTable.tableNumber}`}
+                aria-label="Current order lines"
+                initial={{ opacity: 0, x: -24 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -24 }}
+                transition={SD_MOTION.card}
+                className="divide-y divide-steel-2 overflow-hidden rounded-[24px] bg-paper ring-1 ring-steel-3"
+              >
+                <AnimatePresence initial={false}>
+                  {visibleOrderLines.map((line) => {
+                    const item = menuById.get(line.menuItemId)!;
+                    return (
+                      <OrderLineCard
+                        key={line.lineId}
+                        line={line}
+                        menuItem={item}
+                        onIncrement={() => handleIncrement(line.lineId)}
+                        onDecrement={() => handleDecrement(line.lineId)}
+                        onRemoveLine={() => handleRemoveLine(line)}
+                        onRemoveModifier={(mod) => handleRemoveModifier(line, mod)}
+                        onOpenModifierPicker={() => setModifierPickerLineId(line.lineId)}
+                      />
+                    );
+                  })}
+                </AnimatePresence>
+              </motion.ul>
+            )}
+          </AnimatePresence>
 
-          {/* Editable Transcript Review / Status Strip */}
           <TranscriptStrip
             lastParsedTranscript={currentTable.rawTranscript}
             pendingTranscript={pendingTranscript}
@@ -1689,26 +1991,28 @@ export function WaiterPage() {
             browserSttSupported={browserSttSupported}
             languageHint={languageHint}
             onCycleLanguageHint={handleCycleLanguageHint}
+            processedSeconds={currentTable.processedSeconds}
           />
 
-          {/* Clarification Question Card above the mic */}
           <AnimatePresence>
             {currentTable.question && (
               <QuestionCard
+                key={currentTable.question.question}
                 questionState={currentTable.question}
                 onSelectOption={(opt) => void handleSelectQuestionOption(opt)}
                 onEditTranscript={() => {
+                  const tableNum = activeTableRef.current;
                   const textToEdit =
-                    clarificationSessionRef.current?.originalTranscript ||
+                    clarificationSessionsRef.current[tableNum]?.originalTranscript ||
                     currentTable.rawTranscript;
-                  clarificationSessionRef.current = null;
+                  delete clarificationSessionsRef.current[tableNum];
                   setPendingTranscript(textToEdit);
                   setPendingProvider(null);
                   updateCurrentTable((prev) => ({ ...prev, question: null }));
                   setMicState('idle');
                 }}
                 onDismiss={() => {
-                  clarificationSessionRef.current = null;
+                  delete clarificationSessionsRef.current[activeTableRef.current];
                   updateCurrentTable((prev) => ({ ...prev, question: null }));
                   setMicState('idle');
                 }}
@@ -1717,7 +2021,6 @@ export function WaiterPage() {
           </AnimatePresence>
         </main>
 
-        {/* Sticky Bottom Mic & Send Dock */}
         <MicAndActionDock
           micState={micState}
           sttProvider={sttProvider}
@@ -1736,12 +2039,13 @@ export function WaiterPage() {
           orderTotal={orderTotal}
           currencySymbol={SMARTDINE_CONFIG.currencySymbol}
           onSendToKitchen={() => void handleSendToKitchen()}
+          sendPulse={sendPulse}
         />
 
-        {/* "+ modifier" Picker Bottom Sheet */}
         <AnimatePresence>
           {pickerLine && pickerMenuItem && (
             <ModifierPickerSheet
+              key="modifier-sheet"
               menuItem={pickerMenuItem}
               activeModifiers={pickerLine.modifiers}
               onToggleModifier={(mod) => handleToggleModifier(pickerLine.lineId, mod)}
@@ -1750,10 +2054,10 @@ export function WaiterPage() {
           )}
         </AnimatePresence>
 
-        {/* Demo Utterances & Input State Tester Drawer */}
         <AnimatePresence>
           {showDemoDrawer && (
             <DemoStateDrawer
+              key="demo-sheet"
               onClose={() => setShowDemoDrawer(false)}
               onRunPresetUtterance={processTranscript}
               onTriggerState={handleDemoStateTrigger}

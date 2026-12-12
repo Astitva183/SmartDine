@@ -152,6 +152,8 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
   private tickIntervalId: number | null = null;
   private autoStopTimerId: number | null = null;
   private isStopping = false;
+  private isStarting = false;
+  private startCancelled = false;
 
   isSupported(): boolean {
     return (
@@ -229,6 +231,12 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
       this.audioContext = null;
     }
     this.emitAudioLevels([]);
+    if (this.mediaRecorder) {
+      this.mediaRecorder.ondataavailable = null;
+      this.mediaRecorder.onerror = null;
+      this.mediaRecorder.onstop = null;
+      this.mediaRecorder = null;
+    }
     if (this.mediaStream) {
       for (const track of this.mediaStream.getTracks()) {
         track.onended = null;
@@ -236,7 +244,6 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
       }
       this.mediaStream = null;
     }
-    this.mediaRecorder = null;
   }
 
   private startAudioLevelMeter(stream: MediaStream) {
@@ -248,6 +255,9 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
 
     try {
       const ctx = new AudioCtx();
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 64;
@@ -311,16 +321,23 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
       return;
     }
 
-    if (this.mediaRecorder && this.mediaRecorder.state === 'recording') {
+    if (this.isStarting || (this.mediaRecorder && this.mediaRecorder.state === 'recording')) {
       return;
     }
 
     this.currentLanguage = languageHint;
     this.chunks = [];
     this.isStopping = false;
+    this.isStarting = true;
+    this.startCancelled = false;
 
     const audioInputCount = await getAudioInputCount();
+    if (this.startCancelled) {
+      this.isStarting = false;
+      return;
+    }
     if (audioInputCount === 0) {
+      this.isStarting = false;
       this.emitError({
         code: 'MIC_NOT_FOUND',
         message:
@@ -351,20 +368,33 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
         try {
           stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         } catch (fallbackErr) {
-          this.emitError(
-            mapGetUserMediaError(fallbackErr, { isSecureContext, audioInputCount })
-          );
+          this.isStarting = false;
+          if (!this.startCancelled) {
+            this.emitError(
+              mapGetUserMediaError(fallbackErr, { isSecureContext, audioInputCount })
+            );
+          }
           return;
         }
       } else {
-        this.emitError(mapGetUserMediaError(firstErr, { isSecureContext, audioInputCount }));
+        this.isStarting = false;
+        if (!this.startCancelled) {
+          this.emitError(mapGetUserMediaError(firstErr, { isSecureContext, audioInputCount }));
+        }
         return;
       }
+    }
+
+    if (this.startCancelled) {
+      for (const track of stream.getTracks()) track.stop();
+      this.isStarting = false;
+      return;
     }
 
     const audioTracks = stream.getAudioTracks();
     if (audioTracks.length === 0) {
       for (const track of stream.getTracks()) track.stop();
+      this.isStarting = false;
       this.emitError({
         code: 'MIC_NOT_FOUND',
         message: 'Audio stream contained no active microphone track. Use Type instead.',
@@ -384,6 +414,7 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
         ? new MediaRecorder(stream, { mimeType })
         : new MediaRecorder(stream);
     } catch (recErr) {
+      this.isStarting = false;
       this.cleanupStreamAndTimers();
       const errName = recErr instanceof Error ? recErr.name : 'MediaRecorderError';
       const errMsg = recErr instanceof Error ? recErr.message : String(recErr);
@@ -430,6 +461,7 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
     };
 
     recorder.onstop = () => {
+      if (this.mediaRecorder !== recorder) return;
       const elapsedMs = Date.now() - this.startedAtMs;
       const recordedMime = recorder.mimeType || mimeType || 'audio/webm';
       const blob = new Blob(this.chunks, { type: recordedMime });
@@ -439,6 +471,7 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
 
     this.mediaRecorder = recorder;
     this.startedAtMs = Date.now();
+    this.isStarting = false;
     this.emitElapsed(0);
 
     try {
@@ -474,6 +507,10 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
   }
 
   stopListening(): void {
+    if (this.isStarting) {
+      this.startCancelled = true;
+      return;
+    }
     if (!this.mediaRecorder || this.isStopping) return;
     if (this.mediaRecorder.state === 'recording') {
       this.isStopping = true;
@@ -588,6 +625,8 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
   }
 
   destroy(): void {
+    this.startCancelled = true;
+    this.isStarting = false;
     if (this.mediaRecorder) {
       this.mediaRecorder.ondataavailable = null;
       this.mediaRecorder.onerror = null;

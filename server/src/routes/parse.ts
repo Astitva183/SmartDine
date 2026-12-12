@@ -5,6 +5,7 @@ import { loadCanonicalSeedMenu } from '../db/seed.js';
 import type { ServerEnv } from '../env.js';
 import { GeminiApiError } from '../llm/geminiParser.js';
 import { parseOrderTranscript } from '../llm/parseService.js';
+import { withTimeout } from '../utils.js';
 
 export function createParseRouter(
   env: ServerEnv,
@@ -26,12 +27,7 @@ export function createParseRouter(
     let menu;
     if (menuRepo) {
       try {
-        menu = await Promise.race([
-          menuRepo.listMenuItems(),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error('Menu fetch timeout')), 1500)
-          ),
-        ]);
+        menu = await withTimeout(menuRepo.listMenuItems(), 1500, 'Menu fetch timeout');
       } catch {
         menu = loadCanonicalSeedMenu();
       }

@@ -54,6 +54,9 @@ create table if not exists public.ticket_events (
 
 -- Indexes
 create index if not exists idx_tickets_status on public.tickets(status);
+create unique index if not exists idx_tickets_one_active_per_table
+  on public.tickets(table_number)
+  where status in ('sent', 'in_progress', 'ready');
 create index if not exists idx_ticket_items_ticket_id on public.ticket_items(ticket_id);
 create index if not exists idx_ticket_events_ticket_id on public.ticket_events(ticket_id);
 

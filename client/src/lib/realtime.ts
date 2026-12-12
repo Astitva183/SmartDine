@@ -30,7 +30,7 @@ function deduplicateTickets(tickets: TicketWithItems[]): TicketWithItems[] {
  * Shared Supabase Realtime + REST reconciliation hook used by Waiter and Chef views.
  * - Loads initial menu & active tickets from Express/Supabase (no silent mock fallback).
  * - Subscribes to postgres_changes on menu_items, tickets, ticket_items, and ticket_events.
- * - Handles browser offline/online events, coalesced updates, and bounded exponential backoff.
+ * - Guards against stale out-of-order responses and channel teardown reconnect loops.
  */
 export function useRealtimeSync({
   channelName,
@@ -54,13 +54,30 @@ export function useRealtimeSync({
   const syncTimerRef = useRef<number | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const backoffAttemptRef = useRef<number>(0);
+  const ticketReqSeqRef = useRef<number>(0);
+  const menuReqSeqRef = useRef<number>(0);
+  const localTicketEpochRef = useRef<number>(0);
+  const localMenuEpochRef = useRef<number>(0);
+  const mountedRef = useRef<boolean>(true);
 
   onTicketsUpdatedRef.current = onTicketsUpdated;
   onMenuUpdatedRef.current = onMenuUpdated;
   onTicketEventRef.current = onTicketEvent;
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const refreshTickets = useCallback(async () => {
+    const reqId = ++ticketReqSeqRef.current;
+    const epoch = localTicketEpochRef.current;
     const fresh = deduplicateTickets(await fetchActiveTickets());
+    if (!mountedRef.current || reqId !== ticketReqSeqRef.current || epoch !== localTicketEpochRef.current) {
+      return ticketsRef.current;
+    }
     const prev = ticketsRef.current;
     ticketsRef.current = fresh;
     setTickets(fresh);
@@ -69,7 +86,12 @@ export function useRealtimeSync({
   }, []);
 
   const refreshMenu = useCallback(async () => {
+    const reqId = ++menuReqSeqRef.current;
+    const epoch = localMenuEpochRef.current;
     const fresh = await fetchMenu();
+    if (!mountedRef.current || reqId !== menuReqSeqRef.current || epoch !== localMenuEpochRef.current) {
+      return menuRef.current;
+    }
     const prev = menuRef.current;
     menuRef.current = fresh;
     setMenu(fresh);
@@ -78,13 +100,18 @@ export function useRealtimeSync({
   }, []);
 
   const loadAll = useCallback(async () => {
+    if (!mountedRef.current) return;
     setError(null);
     try {
       await Promise.all([refreshMenu(), refreshTickets()]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load data from Supabase');
+      if (mountedRef.current) {
+        setError(err instanceof Error ? err.message : 'Failed to load data from Supabase');
+      }
     } finally {
-      setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   }, [refreshMenu, refreshTickets]);
 
@@ -96,14 +123,18 @@ export function useRealtimeSync({
     syncTimerRef.current = window.setTimeout(() => {
       syncTimerRef.current = null;
       void refreshTickets().catch((err) => {
-        setError(err instanceof Error ? err.message : 'Failed to sync tickets');
+        if (mountedRef.current) {
+          setError(err instanceof Error ? err.message : 'Failed to sync tickets');
+        }
       });
     }, 90);
   }, [refreshTickets]);
 
   const scheduleMenuReconcile = useCallback(() => {
     void refreshMenu().catch((err) => {
-      setError(err instanceof Error ? err.message : 'Failed to sync menu');
+      if (mountedRef.current) {
+        setError(err instanceof Error ? err.message : 'Failed to sync menu');
+      }
     });
   }, [refreshMenu]);
 
@@ -124,13 +155,23 @@ export function useRealtimeSync({
 
     const cleanupChannel = () => {
       if (activeChannel) {
-        void supabase.removeChannel(activeChannel);
+        const channelToRemove = activeChannel;
         activeChannel = null;
+        void supabase.removeChannel(channelToRemove);
+      }
+    };
+
+    const clearReconnectTimer = () => {
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
       }
     };
 
     const connect = () => {
       if (disposed) return;
+      clearReconnectTimer();
+
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         setConnectionStatus('offline');
         return;
@@ -147,6 +188,7 @@ export function useRealtimeSync({
           (payload) => {
             if (payload.eventType === 'UPDATE' && payload.new) {
               const updatedItem = payload.new as MenuItem;
+              localMenuEpochRef.current += 1;
               const prev = menuRef.current;
               const next = prev.map((m) => (m.id === updatedItem.id ? updatedItem : m));
               menuRef.current = next;
@@ -176,38 +218,37 @@ export function useRealtimeSync({
             }
             scheduleTicketReconcile();
           }
-        )
-        .subscribe((status) => {
-          if (disposed) return;
-
-          if (status === 'SUBSCRIBED') {
-            const wasReconnecting = backoffAttemptRef.current > 0;
-            backoffAttemptRef.current = 0;
-            setConnectionStatus('connected');
-            setError((prev) =>
-              prev?.includes('Realtime') ? null : prev
-            );
-            if (wasReconnecting) {
-              void loadAll();
-            }
-          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-            setConnectionStatus(
-              typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'reconnecting'
-            );
-            const delayMs = Math.min(15000, 1000 * Math.pow(2, backoffAttemptRef.current));
-            backoffAttemptRef.current += 1;
-
-            if (reconnectTimerRef.current !== null) {
-              window.clearTimeout(reconnectTimerRef.current);
-            }
-            reconnectTimerRef.current = window.setTimeout(() => {
-              reconnectTimerRef.current = null;
-              connect();
-            }, delayMs);
-          }
-        });
+        );
 
       activeChannel = channel;
+
+      channel.subscribe((status) => {
+        // Ignore teardown events from superseded channels to prevent reconnect loops
+        if (disposed || channel !== activeChannel) return;
+
+        if (status === 'SUBSCRIBED') {
+          clearReconnectTimer();
+          const wasReconnecting = backoffAttemptRef.current > 0;
+          backoffAttemptRef.current = 0;
+          setConnectionStatus('connected');
+          setError((prev) => (prev?.includes('Realtime') ? null : prev));
+          if (wasReconnecting) {
+            void loadAll();
+          }
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          setConnectionStatus(
+            typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'reconnecting'
+          );
+          const delayMs = Math.min(15000, 1000 * Math.pow(2, backoffAttemptRef.current));
+          backoffAttemptRef.current += 1;
+
+          clearReconnectTimer();
+          reconnectTimerRef.current = window.setTimeout(() => {
+            reconnectTimerRef.current = null;
+            connect();
+          }, delayMs);
+        }
+      });
     };
 
     const handleOnline = () => {
@@ -217,6 +258,7 @@ export function useRealtimeSync({
     };
 
     const handleOffline = () => {
+      clearReconnectTimer();
       setConnectionStatus('offline');
     };
 
@@ -228,13 +270,17 @@ export function useRealtimeSync({
       disposed = true;
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
-      if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
-      if (reconnectTimerRef.current !== null) window.clearTimeout(reconnectTimerRef.current);
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      clearReconnectTimer();
       cleanupChannel();
     };
   }, [channelName, loadAll, scheduleMenuReconcile, scheduleTicketReconcile]);
 
   const applyTicketLocally = useCallback((updatedTicket: TicketWithItems) => {
+    localTicketEpochRef.current += 1;
     const next = deduplicateTickets(
       ticketsRef.current.some((t) => t.id === updatedTicket.id)
         ? ticketsRef.current.map((t) => (t.id === updatedTicket.id ? updatedTicket : t))
@@ -244,7 +290,15 @@ export function useRealtimeSync({
     setTickets(next);
   }, []);
 
+  const removeTicketLocally = useCallback((ticketId: string) => {
+    localTicketEpochRef.current += 1;
+    const next = ticketsRef.current.filter((t) => t.id !== ticketId);
+    ticketsRef.current = next;
+    setTickets(next);
+  }, []);
+
   const applyMenuLocally = useCallback((updatedItem: MenuItem) => {
+    localMenuEpochRef.current += 1;
     const next = menuRef.current.map((m) => (m.id === updatedItem.id ? updatedItem : m));
     menuRef.current = next;
     setMenu(next);
@@ -260,6 +314,7 @@ export function useRealtimeSync({
     refreshTickets,
     refreshMenu,
     applyTicketLocally,
+    removeTicketLocally,
     applyMenuLocally,
   };
 }

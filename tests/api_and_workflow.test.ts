@@ -391,3 +391,164 @@ test('/api/stt rejects missing file with 400 and /api/parse rejects malformed JS
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('Repository & routes enforce UUID params, false-409 fix, status preservation, ready-all guards, and 404 close', async () => {
+  const { app } = createTestServer();
+
+  // Invalid UUID path params -> 400 Bad Request
+  assert.equal((await reqJson(app, 'PATCH', '/api/tickets/not-a-uuid', { items: [] })).status, 400);
+  assert.equal(
+    (
+      await reqJson(app, 'PATCH', '/api/tickets/not-a-uuid/items/bad-item-id', {
+        item_status: 'preparing',
+      })
+    ).status,
+    400
+  );
+  assert.equal((await reqJson(app, 'POST', '/api/tickets/not-a-uuid/ready-all')).status, 400);
+  assert.equal((await reqJson(app, 'POST', '/api/tickets/not-a-uuid/close')).status, 400);
+
+  // Closing non-existent ticket -> 404 Not Found
+  assert.equal(
+    (await reqJson(app, 'POST', '/api/tickets/00000000-0000-4000-8000-000000000099/close')).status,
+    404
+  );
+
+  // Create ticket with two items; mark idli 'preparing' & masala_dosa 'acknowledged'
+  const createRes = await reqJson(app, 'POST', '/api/tickets', {
+    table_number: 3,
+    waiter_name: 'Karthik',
+    raw_transcript: 'One masala dosa, one idli',
+    items: [
+      { menu_item_id: 'masala_dosa', quantity: 1, modifiers: [] },
+      { menu_item_id: 'idli', quantity: 1, modifiers: [] },
+    ],
+  });
+  assert.equal(createRes.status, 201);
+  const ticket3 = createRes.body.ticket as {
+    id: string;
+    items: Array<{ id: string; menu_item_id: string; quantity: number; modifiers: string[]; item_status: string }>;
+  };
+  const dosaLine = ticket3.items.find((i) => i.menu_item_id === 'masala_dosa')!;
+  const idliLine = ticket3.items.find((i) => i.menu_item_id === 'idli')!;
+
+  assert.equal(
+    (
+      await reqJson(app, 'PATCH', `/api/tickets/${ticket3.id}/items/${dosaLine.id}`, {
+        item_status: 'acknowledged',
+      })
+    ).status,
+    200
+  );
+  assert.equal(
+    (
+      await reqJson(app, 'PATCH', `/api/tickets/${ticket3.id}/items/${idliLine.id}`, {
+        item_status: 'preparing',
+      })
+    ).status,
+    200
+  );
+
+  // Unchanged preparing item sent with stale is_changed=true & item_status='new' must NOT trigger false 409,
+  // and acknowledged status on edited/unmodified lines must remain coherent
+  const noFalseConflict = await reqJson(app, 'PATCH', `/api/tickets/${ticket3.id}`, {
+    items: [
+      {
+        id: dosaLine.id,
+        menu_item_id: 'masala_dosa',
+        quantity: 2,
+        modifiers: [],
+        item_status: 'acknowledged',
+        is_changed: true,
+        change_note: 'Qty 2',
+      },
+      {
+        id: idliLine.id,
+        menu_item_id: 'idli',
+        quantity: 1,
+        modifiers: [],
+        item_status: 'new',
+        is_changed: true,
+        change_note: 'New item',
+      },
+    ],
+  });
+  assert.equal(noFalseConflict.status, 200);
+  const updated3 = noFalseConflict.body.ticket as typeof ticket3;
+  assert.equal(updated3.items.find((i) => i.id === idliLine.id)?.item_status, 'preparing');
+
+  // Table 4: dietary guard in ready-all, preserving chef acknowledged status, and recomputing ready when last unready item removed
+  const create4 = await reqJson(app, 'POST', '/api/tickets', {
+    table_number: 4,
+    waiter_name: 'Karthik',
+    raw_transcript: 'One plain dosa no onion, one idli',
+    items: [
+      { menu_item_id: 'plain_dosa', quantity: 1, modifiers: ['no onion'] },
+      { menu_item_id: 'idli', quantity: 1, modifiers: [] },
+    ],
+  });
+  assert.equal(create4.status, 201);
+  const ticket4 = create4.body.ticket as typeof ticket3;
+  const plainDosa = ticket4.items.find((i) => i.menu_item_id === 'plain_dosa')!;
+  const idli4 = ticket4.items.find((i) => i.menu_item_id === 'idli')!;
+
+  // Dietary item still 'new' -> ready-all returns 409
+  assert.equal((await reqJson(app, 'POST', `/api/tickets/${ticket4.id}/ready-all`)).status, 409);
+
+  // Chef marks idli 'acknowledged'; waiter updates raw_transcript only with stale item_status='new'
+  assert.equal(
+    (
+      await reqJson(app, 'PATCH', `/api/tickets/${ticket4.id}/items/${idli4.id}`, {
+        item_status: 'acknowledged',
+      })
+    ).status,
+    200
+  );
+  const transcriptOnlyUpdate = await reqJson(app, 'PATCH', `/api/tickets/${ticket4.id}`, {
+    raw_transcript: 'One plain dosa no onion, one idli please',
+    items: [
+      { ...plainDosa, item_status: 'new', is_changed: false, change_note: null },
+      { ...idli4, item_status: 'new', is_changed: false, change_note: null },
+    ],
+  });
+  assert.equal(transcriptOnlyUpdate.status, 200);
+  const preservedTicket4 = transcriptOnlyUpdate.body.ticket as typeof ticket3;
+  assert.equal(preservedTicket4.items.find((i) => i.id === idli4.id)?.item_status, 'acknowledged');
+
+  // Mark dietary plain_dosa 'ready', then remove remaining unready idli -> ticket recomputes to 'ready'
+  assert.equal(
+    (
+      await reqJson(app, 'PATCH', `/api/tickets/${ticket4.id}/items/${plainDosa.id}`, {
+        item_status: 'ready',
+      })
+    ).status,
+    200
+  );
+  const afterRemoveLastUnready = await reqJson(app, 'PATCH', `/api/tickets/${ticket4.id}`, {
+    items: [
+      { ...plainDosa, item_status: 'ready', is_changed: false, change_note: null },
+      {
+        ...idli4,
+        item_status: 'removed',
+        is_changed: true,
+        change_note: 'Removed by waiter',
+      },
+    ],
+  });
+  assert.equal(afterRemoveLastUnready.status, 200);
+  assert.equal((afterRemoveLastUnready.body.ticket as { status: string }).status, 'ready');
+
+  // Ticket with zero cookable items (only 'cannot_make') cannot ready-all -> 409
+  const create5 = await reqJson(app, 'POST', '/api/tickets', {
+    table_number: 5,
+    waiter_name: 'Karthik',
+    raw_transcript: 'One vada',
+    items: [{ menu_item_id: 'medu_vada', quantity: 1, modifiers: [] }],
+  });
+  assert.equal(create5.status, 201);
+  const ticket5 = create5.body.ticket as typeof ticket3;
+  await reqJson(app, 'PATCH', `/api/tickets/${ticket5.id}/items/${ticket5.items[0].id}`, {
+    item_status: 'cannot_make',
+  });
+  assert.equal((await reqJson(app, 'POST', `/api/tickets/${ticket5.id}/ready-all`)).status, 409);
+});

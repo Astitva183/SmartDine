@@ -9,6 +9,7 @@ import {
   buildMenuKeyterms,
   transcribeWithSarvam,
 } from '../stt/sarvamService.js';
+import { withTimeout } from '../utils.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -62,12 +63,11 @@ export function createSttRouter(
       const menuRepo = getMenuRepo();
       if (menuRepo) {
         try {
-          const menu = await Promise.race([
+          const menu = await withTimeout(
             menuRepo.listMenuItems(),
-            new Promise<never>((_, reject) =>
-              setTimeout(() => reject(new Error('Menu keyterm fetch timeout')), 1500)
-            ),
-          ]);
+            1500,
+            'Menu keyterm fetch timeout'
+          );
           keyterms = buildMenuKeyterms(menu);
         } catch {
           // Fast fallback to canonical seed_menu.json keyterms if DB is slow/unreachable

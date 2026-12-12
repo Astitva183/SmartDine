@@ -57,7 +57,7 @@ export class BrowserSpeechProvider implements SpeechInputProvider {
   private errorListeners = new Set<(err: SpeechError) => void>();
   private recognition: BrowserSpeechRecognitionInstance | null = null;
   private capturedText = '';
-  private manualStop = false;
+  private hasErrored = false;
 
   isSupported(): boolean {
     return getSpeechRecognitionCtor() !== null;
@@ -93,7 +93,7 @@ export class BrowserSpeechProvider implements SpeechInputProvider {
     }
 
     this.capturedText = '';
-    this.manualStop = false;
+    this.hasErrored = false;
 
     const recognition = new Ctor();
     recognition.lang = languageHint === 'unknown' ? 'en-IN' : languageHint;
@@ -113,6 +113,7 @@ export class BrowserSpeechProvider implements SpeechInputProvider {
     };
 
     recognition.onerror = (event) => {
+      this.hasErrored = true;
       const errCode = event.error || 'unknown';
       const message =
         errCode === 'not-allowed' || errCode === 'service-not-allowed'
@@ -142,7 +143,7 @@ export class BrowserSpeechProvider implements SpeechInputProvider {
           provider: 'browser',
           languageCode: recognition.lang,
         });
-      } else if (this.manualStop) {
+      } else if (!this.hasErrored) {
         this.emitError({
           code: 'EMPTY_TRANSCRIPT',
           message: 'No speech detected. Try again or use Type instead.',
@@ -168,9 +169,20 @@ export class BrowserSpeechProvider implements SpeechInputProvider {
   }
 
   stopListening(): void {
-    if (!this.recognition) return;
-    this.manualStop = true;
-    this.recognition.stop();
+    const active = this.recognition;
+    if (!active) return;
+    try {
+      active.stop();
+    } catch {
+      this.recognition = null;
+      if (!this.hasErrored) {
+        this.emitError({
+          code: 'EMPTY_TRANSCRIPT',
+          message: 'No speech detected. Try again or use Type instead.',
+          canFallbackToBrowser: false,
+        });
+      }
+    }
   }
 
   destroy(): void {

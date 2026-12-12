@@ -1,16 +1,33 @@
+let sharedAudioContext: AudioContext | null = null;
+
+function getAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  if (sharedAudioContext && sharedAudioContext.state !== 'closed') {
+    return sharedAudioContext;
+  }
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+  sharedAudioContext = new AudioCtx();
+  return sharedAudioContext;
+}
+
 /**
  * Plays a short, pleasant kitchen notification chime via Web Audio API.
- * Fails silently if audio context is unavailable or muted.
+ * Reuses a single AudioContext and fails silently if audio playback is unavailable or muted.
  */
 export function playKitchenChime(isMuted: boolean): void {
-  if (isMuted || typeof window === 'undefined') return;
-  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) return;
+  if (isMuted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
 
   try {
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
 
+    const now = ctx.currentTime;
     const playTone = (freq: number, startOffset: number, duration: number) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -27,9 +44,6 @@ export function playKitchenChime(isMuted: boolean): void {
 
     playTone(659.25, 0, 0.18); // E5
     playTone(880.0, 0.12, 0.28); // A5
-    window.setTimeout(() => {
-      void ctx.close();
-    }, 600);
   } catch {
     // Ignore autoplay or audio context restrictions
   }

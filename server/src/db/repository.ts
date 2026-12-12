@@ -8,6 +8,7 @@ import {
   type TicketItem,
   type TicketStatus,
   type TicketWithItems,
+  type UpdateTicketItemInput,
   type UpdateTicketItemStatusPayload,
   type UpdateTicketPayload,
 } from '@smartdine/shared';
@@ -15,10 +16,57 @@ import {
 export class HttpError extends Error {
   constructor(
     public readonly statusCode: number,
-    message: string
+    message: string,
+    public readonly code?: string
   ) {
     super(message);
   }
+}
+
+function sameModifiers(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const normA = a.map((m) => m.trim().toLowerCase()).sort();
+  const normB = b.map((m) => m.trim().toLowerCase()).sort();
+  return normA.every((val, idx) => val === normB[idx]);
+}
+
+function diffTicketItem(prev: TicketItem, incoming: UpdateTicketItemInput) {
+  const isRemoved = incoming.item_status === 'removed';
+  const becameRemoved = isRemoved && prev.item_status !== 'removed';
+  const qtyChanged = prev.quantity !== incoming.quantity;
+  const modsChanged = !sameModifiers(prev.modifiers, incoming.modifiers);
+  const hasChanges = becameRemoved || qtyChanged || modsChanged;
+  const prevModsLower = new Set(prev.modifiers.map((m) => m.trim().toLowerCase()));
+  const addedProtectedMod = incoming.modifiers.some(
+    (m) => isProtectedModifier(m) && !prevModsLower.has(m.trim().toLowerCase())
+  );
+  return {
+    isRemoved,
+    becameRemoved,
+    qtyChanged,
+    modsChanged,
+    hasChanges,
+    addedProtectedMod,
+  };
+}
+
+function computeTicketStatus(items: TicketItem[], currentStatus: TicketStatus): TicketStatus {
+  const activeItems = items.filter(
+    (i) => i.item_status !== 'removed' && i.item_status !== 'cannot_make'
+  );
+
+  if (activeItems.length > 0 && activeItems.every((i) => i.item_status === 'ready')) {
+    return 'ready';
+  }
+  if (
+    items.some((i) => ['acknowledged', 'preparing', 'ready', 'cannot_make'].includes(i.item_status))
+  ) {
+    return 'in_progress';
+  }
+  if (currentStatus === 'ready') {
+    return 'in_progress';
+  }
+  return currentStatus;
 }
 
 export class MenuRepository {
@@ -258,6 +306,12 @@ export class TicketRepository {
       .single();
 
     if (insertTicketErr || !insertedTicket) {
+      if (insertTicketErr?.code === '23505') {
+        throw new HttpError(
+          409,
+          `Table ${payload.table_number} already has an active ticket. Update the existing ticket instead.`
+        );
+      }
       throw new Error(`Failed to create ticket: ${insertTicketErr?.message ?? 'Unknown error'}`);
     }
 
@@ -313,93 +367,91 @@ export class TicketRepository {
       const prev = existingItemsMap.get(incoming.id)!;
       if (prev.item_status !== 'preparing') continue;
 
-      const becameRemoved = incoming.item_status === 'removed';
-      const qtyChanged = prev.quantity !== incoming.quantity;
-      const modsChanged =
-        prev.modifiers.length !== incoming.modifiers.length ||
-        incoming.modifiers.some((m, idx) => m !== prev.modifiers[idx]);
-      const hasChanges = becameRemoved || qtyChanged || modsChanged || Boolean(incoming.is_changed);
-
+      const { hasChanges } = diffTicketItem(prev, incoming);
       if (hasChanges && !payload.already_started_confirmed) {
         const dishName = menuMap.get(prev.menu_item_id)?.name ?? prev.menu_item_id;
         throw new HttpError(
           409,
-          `Chef has already started ${dishName}. Ask the chef or keep it.`
+          `Chef has already started ${dishName}. Ask the chef or keep it.`,
+          'ALREADY_STARTED'
         );
       }
     }
 
     let anyRemoved = false;
+    const itemMutations: Promise<void>[] = [];
+    const newItemsToInsert: Array<{
+      ticket_id: string;
+      menu_item_id: string;
+      quantity: number;
+      modifiers: string[];
+      item_status: 'new';
+      is_changed: boolean;
+      change_note: string;
+    }> = [];
+    const eventsToLog: Array<{ itemId: string | null; type: TicketEventType }> = [];
 
     for (const incoming of payload.items) {
       if (incoming.id && existingItemsMap.has(incoming.id)) {
         const prev = existingItemsMap.get(incoming.id)!;
-        const isRemoved = incoming.item_status === 'removed';
-        const qtyChanged = prev.quantity !== incoming.quantity;
-        const modsChanged =
-          prev.modifiers.length !== incoming.modifiers.length ||
-          incoming.modifiers.some((m, idx) => m !== prev.modifiers[idx]);
-        const becameRemoved = isRemoved && prev.item_status !== 'removed';
-        const wasAlreadyStarted = prev.item_status === 'preparing';
+        const { becameRemoved, qtyChanged, modsChanged, hasChanges, addedProtectedMod } =
+          diffTicketItem(prev, incoming);
+        if (!hasChanges) continue;
 
         if (becameRemoved) {
           anyRemoved = true;
         }
 
-        const hasChanges = becameRemoved || qtyChanged || modsChanged || Boolean(incoming.is_changed);
-        if (!hasChanges) {
-          continue;
-        }
-
-        // If a protected modifier was added or item was previously ready, require fresh kitchen ack
-        const addedProtectedMod = incoming.modifiers.some(
-          (m) => isProtectedModifier(m) && !prev.modifiers.includes(m)
-        );
+        const wasAlreadyStarted = prev.item_status === 'preparing';
+        // Preserve server item status unless waiter removed it, added a protected dietary instruction, or re-edited a ready item
         const nextStatus = becameRemoved
           ? 'removed'
           : addedProtectedMod || prev.item_status === 'ready'
-          ? 'new'
-          : incoming.item_status ?? prev.item_status;
+            ? 'new'
+            : prev.item_status;
 
         const baseNote =
           incoming.change_note ??
           (becameRemoved
             ? 'Removed by waiter'
             : qtyChanged
-            ? `Qty ${prev.quantity} → ${incoming.quantity}`
-            : modsChanged
-            ? 'Modifiers updated'
-            : prev.change_note);
+              ? `Qty ${prev.quantity} → ${incoming.quantity}`
+              : modsChanged
+                ? 'Modifiers updated'
+                : prev.change_note);
 
         const nextNote =
           wasAlreadyStarted && baseNote && !baseNote.toLowerCase().includes('started')
             ? `Started item · ${baseNote}`
             : baseNote;
 
-        const { error: updateItemErr } = await this.supabase
-          .from('ticket_items')
-          .update({
-            quantity: incoming.quantity,
-            modifiers: incoming.modifiers,
-            item_status: nextStatus,
-            is_changed: true,
-            change_note: nextNote,
-          })
-          .eq('id', prev.id);
+        itemMutations.push(
+          (async () => {
+            const { error: updateItemErr } = await this.supabase
+              .from('ticket_items')
+              .update({
+                quantity: incoming.quantity,
+                modifiers: incoming.modifiers,
+                item_status: nextStatus,
+                is_changed: true,
+                change_note: nextNote,
+              })
+              .eq('id', prev.id);
 
-        if (updateItemErr) {
-          throw new Error(`Failed to update ticket_item ${prev.id}: ${updateItemErr.message}`);
-        }
+            if (updateItemErr) {
+              throw new Error(`Failed to update ticket_item ${prev.id}: ${updateItemErr.message}`);
+            }
+          })()
+        );
 
         if (becameRemoved) {
-          await this.logEvent(ticketId, prev.id, 'removed');
+          eventsToLog.push({ itemId: prev.id, type: 'removed' });
         }
         if (wasAlreadyStarted) {
-          await this.logEvent(ticketId, prev.id, 'already_started');
+          eventsToLog.push({ itemId: prev.id, type: 'already_started' });
         }
-      } else {
-        // Newly added line on an already-sent ticket
-        const { error: insertErr } = await this.supabase.from('ticket_items').insert({
+      } else if (incoming.item_status !== 'removed') {
+        newItemsToInsert.push({
           ticket_id: ticketId,
           menu_item_id: incoming.menu_item_id,
           quantity: incoming.quantity,
@@ -408,15 +460,33 @@ export class TicketRepository {
           is_changed: true,
           change_note: incoming.change_note ?? 'New item',
         });
-
-        if (insertErr) {
-          throw new Error(`Failed to insert new ticket_item: ${insertErr.message}`);
-        }
       }
     }
 
-    const nextTicketStatus: TicketStatus =
-      existing.status === 'ready' ? 'in_progress' : existing.status;
+    if (newItemsToInsert.length > 0) {
+      itemMutations.push(
+        (async () => {
+          const { error: insertErr } = await this.supabase
+            .from('ticket_items')
+            .insert(newItemsToInsert);
+
+          if (insertErr) {
+            throw new Error(`Failed to insert new ticket_item: ${insertErr.message}`);
+          }
+        })()
+      );
+    }
+
+    if (itemMutations.length > 0) {
+      await Promise.all(itemMutations);
+    }
+
+    const afterItemsSnapshot = await this.getTicketById(ticketId);
+    if (!afterItemsSnapshot) {
+      throw new Error(`Ticket ${ticketId} disappeared during update.`);
+    }
+
+    const nextTicketStatus = computeTicketStatus(afterItemsSnapshot.items, existing.status);
 
     const { error: updateTicketErr } = await this.supabase
       .from('tickets')
@@ -431,7 +501,8 @@ export class TicketRepository {
       throw new Error(`Failed to update ticket ${ticketId}: ${updateTicketErr.message}`);
     }
 
-    await this.logEvent(ticketId, null, anyRemoved ? 'removed' : 'edited');
+    eventsToLog.push({ itemId: null, type: anyRemoved ? 'removed' : 'edited' });
+    await Promise.all(eventsToLog.map((ev) => this.logEvent(ticketId, ev.itemId, ev.type)));
 
     const refreshed = await this.getTicketById(ticketId);
     if (!refreshed) {
@@ -471,9 +542,12 @@ export class TicketRepository {
 
       await this.logEvent(ticketId, itemId, 'acknowledged');
     } else {
-      // Clear is_changed once chef marks ready or acknowledges; keep note informative
+      // Clear is_changed once chef acts on the item; prevents stale change flags from locking later edits
       const clearChanged =
-        payload.item_status === 'acknowledged' || payload.item_status === 'ready';
+        payload.item_status === 'acknowledged' ||
+        payload.item_status === 'preparing' ||
+        payload.item_status === 'ready' ||
+        payload.item_status === 'cannot_make';
 
       const { error } = await this.supabase
         .from('ticket_items')
@@ -505,20 +579,7 @@ export class TicketRepository {
       throw new Error(`Ticket ${ticketId} not found after item update.`);
     }
 
-    const activeItems = afterUpdate.items.filter(
-      (i) => i.item_status !== 'removed' && i.item_status !== 'cannot_make'
-    );
-
-    let nextTicketStatus: TicketStatus = afterUpdate.status;
-    if (activeItems.length > 0 && activeItems.every((i) => i.item_status === 'ready')) {
-      nextTicketStatus = 'ready';
-    } else if (
-      afterUpdate.items.some((i) =>
-        ['acknowledged', 'preparing', 'ready', 'cannot_make'].includes(i.item_status)
-      )
-    ) {
-      nextTicketStatus = 'in_progress';
-    }
+    const nextTicketStatus = computeTicketStatus(afterUpdate.items, afterUpdate.status);
 
     if (nextTicketStatus !== afterUpdate.status) {
       const { error: statusErr } = await this.supabase
@@ -539,6 +600,20 @@ export class TicketRepository {
     const existing = await this.getTicketById(ticketId);
     if (!existing) {
       throw new HttpError(404, `Ticket ${ticketId} not found.`);
+    }
+
+    const cookable = existing.items.filter(
+      (i) => i.item_status !== 'removed' && i.item_status !== 'cannot_make'
+    );
+    if (cookable.length === 0) {
+      throw new HttpError(409, 'No cookable items remaining on this ticket.');
+    }
+    if (
+      cookable.some(
+        (i) => i.item_status === 'new' && i.modifiers.some((mod) => isProtectedModifier(mod))
+      )
+    ) {
+      throw new HttpError(409, 'Confirm dietary items before marking ticket ready.');
     }
 
     const { error: itemsErr } = await this.supabase
@@ -570,13 +645,17 @@ export class TicketRepository {
   }
 
   async closeTicket(ticketId: string): Promise<void> {
-    const { error } = await this.supabase
+    const { data, error } = await this.supabase
       .from('tickets')
       .update({ status: 'closed' })
-      .eq('id', ticketId);
+      .eq('id', ticketId)
+      .select('id');
 
     if (error) {
       throw new Error(`Failed to close ticket ${ticketId}: ${error.message}`);
+    }
+    if (!data || data.length === 0) {
+      throw new HttpError(404, `Ticket ${ticketId} not found.`);
     }
   }
 }

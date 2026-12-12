@@ -1,4 +1,4 @@
-import { Edit3, HelpCircle, X } from 'lucide-react';
+import { Edit3, MessageCircleQuestion, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { SD_MOTION } from '../../design-system/tokens';
 import type { QuestionState } from '../../types/waiter';
@@ -10,11 +10,11 @@ interface QuestionCardProps {
   onDismiss: () => void;
 }
 
-const AMBIGUITY_LABELS: Record<NonNullable<QuestionState['ambiguityType']>, string> = {
-  item: 'Select Dish · Clarification Needed',
-  quantity: 'Confirm Quantity · Clarification Needed',
-  modifier: 'Clarify Modifier · Clarification Needed',
-  general: 'Quick Question · Tap or Speak',
+const HINT: Record<NonNullable<QuestionState['ambiguityType']>, string> = {
+  item: 'Tap the dish, or say it.',
+  quantity: 'Tap a number, or say it.',
+  modifier: 'Tap the dish this applies to.',
+  general: 'Tap an answer, or say it.',
 };
 
 export function QuestionCard({
@@ -23,65 +23,70 @@ export function QuestionCard({
   onEditTranscript,
   onDismiss,
 }: QuestionCardProps) {
-  const subtitle = AMBIGUITY_LABELS[questionState.ambiguityType ?? 'general'];
+  const hint = HINT[questionState.ambiguityType ?? 'general'];
+  const isNumeric = questionState.options.every((o) => /^\d+$/.test(o));
 
   return (
     <motion.section
       role="dialog"
       aria-label="Clarification question"
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: 8 }}
-      transition={SD_MOTION.card}
-      className="rounded-2xl border-2 border-[#D97745] bg-[#33312B] p-4 text-[#F5F0E7] shadow-lg"
+      layout
+      initial={{ opacity: 0, y: 24, scale: 0.97 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: 16, scale: 0.97 }}
+      transition={SD_MOTION.sheet}
+      className="relative overflow-hidden rounded-[24px] bg-ink p-5 text-steel shadow-lift"
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex items-start gap-2.5">
-          <HelpCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#D97745]" aria-hidden="true" />
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#F5B08C]">
-              {subtitle}
-            </p>
-            <h2 className="sd-heading mt-0.5 text-base font-extrabold text-[#F5F0E7]">
-              {questionState.question}
-            </h2>
-          </div>
+      <div className="flex items-start gap-3">
+        <motion.span
+          initial={{ rotate: -20, scale: 0.6 }}
+          animate={{ rotate: 0, scale: 1 }}
+          transition={SD_MOTION.spring}
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-turmeric text-ink"
+        >
+          <MessageCircleQuestion className="h-5 w-5" aria-hidden="true" />
+        </motion.span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[1.35rem] leading-snug font-semibold">{questionState.question}</h2>
+          <p className="mt-0.5 text-steel-3">{hint}</p>
         </div>
         <button
           type="button"
           onClick={onDismiss}
           aria-label="Dismiss question"
-          className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-[#C8C1B4] hover:bg-[#3D3A33] hover:text-[#F5F0E7]"
+          className="-mt-1 -mr-1 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-steel-3 hover:bg-white/10 hover:text-steel"
         >
-          <X className="h-4 w-4" aria-hidden="true" />
+          <X className="h-5 w-5" aria-hidden="true" />
         </button>
       </div>
 
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        {questionState.options.map((option) => (
+      <div className={`mt-4 grid gap-2 ${isNumeric ? 'grid-cols-4' : 'grid-cols-2'}`}>
+        {questionState.options.map((option, idx) => (
           <motion.button
             key={option}
             type="button"
-            whileTap={{ scale: 0.96 }}
-            transition={SD_MOTION.micro}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ ...SD_MOTION.card, delay: 0.06 + idx * 0.05 }}
+            whileTap={{ scale: 0.94 }}
             onClick={() => onSelectOption(option)}
-            className="min-h-12 rounded-xl border border-[#5B564C] bg-[#F5F0E7] px-3 py-2 text-sm font-bold text-[#24231F] transition-colors hover:bg-[#D97745] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D97745]"
+            className={`min-h-14 rounded-2xl bg-white/8 px-3 font-semibold text-steel ring-1 ring-inset ring-white/15 transition-colors hover:bg-turmeric hover:text-ink hover:ring-turmeric ${
+              isNumeric ? 'font-wide text-2xl tnum' : 'text-lg'
+            }`}
           >
             {option}
           </motion.button>
         ))}
       </div>
 
-      <div className="mt-2.5 flex justify-end">
-        <button
-          type="button"
-          onClick={onEditTranscript}
-          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-[#C8C1B4] hover:bg-[#3D3A33] hover:text-[#F5F0E7]"
-        >
-          <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Edit transcript instead</span>
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={onEditTranscript}
+        className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-steel-3 hover:bg-white/10 hover:text-steel"
+      >
+        <Edit3 className="h-4 w-4" aria-hidden="true" />
+        <span>Edit transcript instead</span>
+      </button>
     </motion.section>
   );
 }

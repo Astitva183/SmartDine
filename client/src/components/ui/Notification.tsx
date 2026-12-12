@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import { SD_MOTION } from '../../design-system/tokens';
 import type { UiSurface } from './Button';
 
-export type NotificationTone = 'sage' | 'terracotta' | 'brick' | 'neutral';
+export type NotificationTone = 'leaf' | 'turmeric' | 'kumkum' | 'neutral';
 
 interface NotificationProps {
   tone?: NotificationTone;
@@ -13,42 +13,33 @@ interface NotificationProps {
   onDismiss?: () => void;
 }
 
-const DARK_TONES: Record<NotificationTone, { classes: string; Icon: typeof Info }> = {
-  sage: {
-    classes: 'border-[#43866B] bg-[#43866B]/20 text-[#F5F0E7]',
-    Icon: CheckCircle2,
-  },
-  terracotta: {
-    classes: 'border-[#D97745] bg-[#D97745]/20 text-[#F5F0E7]',
-    Icon: Info,
-  },
-  brick: {
-    classes: 'border-[#B94A48] bg-[#B94A48]/25 text-[#F5F0E7]',
-    Icon: AlertTriangle,
-  },
-  neutral: {
-    classes: 'border-[#5B564C] bg-[#3D3A33] text-[#F5F0E7]',
-    Icon: Info,
-  },
+const ICONS: Record<NotificationTone, typeof Info> = {
+  leaf: CheckCircle2,
+  turmeric: Info,
+  kumkum: AlertTriangle,
+  neutral: Info,
 };
 
-const LIGHT_TONES: Record<NotificationTone, { classes: string; Icon: typeof Info }> = {
-  sage: {
-    classes: 'border-[#43866B] bg-[#E6F1EC] text-[#1F4233]',
-    Icon: CheckCircle2,
-  },
-  terracotta: {
-    classes: 'border-[#D97745] bg-[#F7E8DF] text-[#5C2B12]',
-    Icon: Info,
-  },
-  brick: {
-    classes: 'border-[#B94A48] bg-[#F9E8E8] text-[#6B2321]',
-    Icon: AlertTriangle,
-  },
-  neutral: {
-    classes: 'border-[#D8CFC0] bg-[#FDFBF7] text-[#24231F]',
-    Icon: Info,
-  },
+/** Bar color on the leading edge carries the tone; the body stays calm. */
+const BAR: Record<NotificationTone, string> = {
+  leaf: 'bg-leaf',
+  turmeric: 'bg-turmeric',
+  kumkum: 'bg-kumkum',
+  neutral: 'bg-ink-3',
+};
+
+const ICON_COLOR_LIGHT: Record<NotificationTone, string> = {
+  leaf: 'text-leaf',
+  turmeric: 'text-turmeric-deep',
+  kumkum: 'text-kumkum',
+  neutral: 'text-ink-2',
+};
+
+const ICON_COLOR_DARK: Record<NotificationTone, string> = {
+  leaf: 'text-[#7FD3A0]',
+  turmeric: 'text-turmeric',
+  kumkum: 'text-[#FF8F9E]',
+  neutral: 'text-chalk-muted',
 };
 
 export function Notification({
@@ -58,32 +49,45 @@ export function Notification({
   description,
   onDismiss,
 }: NotificationProps) {
-  const { classes, Icon } = surface === 'light' ? LIGHT_TONES[tone] : DARK_TONES[tone];
-  const subtextClass = surface === 'light' ? 'text-[#4C483F]' : 'text-[#C8C1B4]';
+  const Icon = ICONS[tone];
+  const isLight = surface === 'light';
 
   return (
     <motion.div
       role="status"
       aria-live="polite"
-      initial={{ opacity: 0, y: -8 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -8 }}
-      transition={SD_MOTION.card}
-      className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 shadow-xs ${classes}`}
+      layout
+      initial={{ opacity: 0, y: -10, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: -10, scale: 0.98 }}
+      transition={SD_MOTION.dialog}
+      className={`relative flex items-center gap-3 overflow-hidden rounded-2xl py-3 pr-2 pl-5 ${
+        isLight
+          ? 'bg-paper text-ink ring-1 ring-steel-3'
+          : 'bg-chalk-board-2 text-chalk ring-1 ring-chalk-line'
+      }`}
     >
-      <div className="flex items-center gap-3">
-        <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-        <div>
-          <p className="text-sm font-bold">{title}</p>
-          {description && <p className={`text-xs ${subtextClass}`}>{description}</p>}
-        </div>
+      <span className={`absolute inset-y-0 left-0 w-1.5 ${BAR[tone]}`} aria-hidden="true" />
+      <Icon
+        className={`h-5 w-5 shrink-0 ${isLight ? ICON_COLOR_LIGHT[tone] : ICON_COLOR_DARK[tone]}`}
+        aria-hidden="true"
+      />
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold leading-snug">{title}</p>
+        {description && (
+          <p className={`text-sm leading-snug ${isLight ? 'text-ink-2' : 'text-chalk-muted'}`}>
+            {description}
+          </p>
+        )}
       </div>
       {onDismiss && (
         <button
           type="button"
           onClick={onDismiss}
           aria-label="Dismiss notification"
-          className="inline-flex h-10 w-10 items-center justify-center rounded-xl hover:bg-black/10"
+          className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+            isLight ? 'hover:bg-steel-2' : 'hover:bg-black/20'
+          }`}
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>

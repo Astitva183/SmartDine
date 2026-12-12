@@ -155,6 +155,7 @@ export interface UnsupportedModifierReport {
   item_name: string;
   modifier: string;
   valid_options: string[];
+  quantity?: number;
 }
 
 export interface ParseResponse {
