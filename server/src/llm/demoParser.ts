@@ -18,7 +18,31 @@ const NUMBER_WORDS: Record<string, number> = {
   five: 5,
   paanch: 5,
   aidu: 5,
+  six: 6,
+  chhe: 6,
+  aaru: 6,
+  seven: 7,
+  saat: 7,
+  elu: 7,
+  eight: 8,
+  aath: 8,
+  entu: 8,
+  nine: 9,
+  nau: 9,
+  ombattu: 9,
+  ten: 10,
+  das: 10,
+  hatthu: 10,
 };
+
+const NUMBER_WORD_PATTERNS: Array<[RegExp, number]> = Object.entries(NUMBER_WORDS).map(
+  ([word, qty]) => [new RegExp(`\\b${word}\\b`, 'i'), qty]
+);
+const NUMBER_WORD_ALTERNATION = Object.keys(NUMBER_WORDS).join('|');
+const QUANTITY_WORD_PREFIX_REGEX = new RegExp(
+  `\\b(?:\\d+|${NUMBER_WORD_ALTERNATION})\\s*$`,
+  'i'
+);
 
 const MODIFIER_SYNONYMS: Array<[RegExp, string]> = [
   [/\b(no onion|without onion|bina pyaz|erulli beda|no pyaz)\b/i, 'no onion'],
@@ -29,6 +53,8 @@ const MODIFIER_SYNONYMS: Array<[RegExp, string]> = [
   [/\b(no nuts|without nuts|no cashew|without cashew|no almond)\b/i, 'no nuts'],
   [/\b(no dairy|without dairy|vegan|no ghee|no milk|no butter)\b/i, 'no dairy'],
   [/\b(no egg|without egg)\b/i, 'no egg'],
+  [/\b(extra egg)\b/i, 'extra egg'],
+  [/\b(extra butter)\b/i, 'extra butter'],
   [/\b(less oil|low oil)\b/i, 'less oil'],
   [/\b(cold|chilled)\b/i, 'cold'],
   [/\b(warm|hot)\b/i, 'warm'],
@@ -37,10 +63,19 @@ const MODIFIER_SYNONYMS: Array<[RegExp, string]> = [
   [/\b(extra crispy|crispy)\b/i, 'extra crispy'],
   [/\b(no sugar|without sugar|bina cheeni|sugarless|sakkare beda)\b/i, 'no sugar'],
   [/\b(less sugar|sugar kam|kam cheeni|low sugar)\b/i, 'less sugar'],
+  [/\b(less milk|kam doodh|milk kam)\b/i, 'less milk'],
+  [/\b(by two|1\/2|one by two)\b/i, 'by two'],
   [/\b(sambar dip|dip)\b/i, 'sambar dip'],
+  [/\b(extra sambar)\b/i, 'extra sambar'],
+  [/\b(no sambar|without sambar)\b/i, 'no sambar'],
   [/\b(extra chutney)\b/i, 'extra chutney'],
   [/\b(without chutney|no chutney)\b/i, 'without chutney'],
-  [/\b(extra cheese|no cheese|with cheese)\b/i, 'extra cheese'],
+  [/\b(no pickle|without pickle)\b/i, 'no pickle'],
+  [/\b(extra boondi)\b/i, 'extra boondi'],
+  [/\b(extra curd)\b/i, 'extra curd'],
+  [/\b(extra raita)\b/i, 'extra raita'],
+  [/\b(no cheese|without cheese)\b/i, 'no cheese'],
+  [/\b(extra cheese|with cheese)\b/i, 'extra cheese'],
   [/\b(extra ghee)\b/i, 'extra ghee'],
   [/\b(strong)\b/i, 'strong'],
 ];
@@ -59,32 +94,47 @@ function extractModifiers(clause: string): string[] {
 function hasExplicitQuantity(clause: string): boolean {
   if (VAGUE_QUANTITY_REGEX.test(clause)) return false;
   if (/\b\d+\b/.test(clause)) return true;
-  return Object.keys(NUMBER_WORDS).some((word) => new RegExp(`\\b${word}\\b`, 'i').test(clause));
+  return NUMBER_WORD_PATTERNS.some(([pattern]) => pattern.test(clause));
 }
 
 function extractQuantity(clause: string): number {
   const digitMatch = clause.match(/\b(\d+)\b/);
   if (digitMatch) return Math.max(1, Number(digitMatch[1]));
-  for (const [word, qty] of Object.entries(NUMBER_WORDS)) {
-    if (new RegExp(`\\b${word}\\b`, 'i').test(clause)) return qty;
+  for (const [pattern, qty] of NUMBER_WORD_PATTERNS) {
+    if (pattern.test(clause)) return qty;
   }
   return 1;
 }
 
-function findMenuMatch(clause: string, menu: MenuItem[]): MenuItem | null {
-  const normalized = clause.toLowerCase();
-  let best: { item: MenuItem; len: number } | null = null;
+const compiledMenuMatchers = new WeakMap<
+  MenuItem[],
+  Array<{ item: MenuItem; regex: RegExp; len: number }>
+>();
 
+function getMenuMatchers(menu: MenuItem[]) {
+  const cached = compiledMenuMatchers.get(menu);
+  if (cached) return cached;
+  const matchers: Array<{ item: MenuItem; regex: RegExp; len: number }> = [];
   for (const item of menu) {
     const candidates = [item.name.toLowerCase(), ...item.aliases.map((a) => a.toLowerCase())];
     for (const alias of candidates) {
       const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      if (new RegExp(`\\b${escaped}\\b`, 'i').test(normalized) && (!best || alias.length > best.len)) {
-        best = { item, len: alias.length };
-      }
+      matchers.push({ item, regex: new RegExp(`\\b${escaped}\\b`, 'i'), len: alias.length });
     }
   }
-  return best?.item ?? null;
+  matchers.sort((a, b) => b.len - a.len);
+  compiledMenuMatchers.set(menu, matchers);
+  return matchers;
+}
+
+function findMenuMatch(clause: string, menu: MenuItem[]): MenuItem | null {
+  const normalized = clause.toLowerCase();
+  for (const matcher of getMenuMatchers(menu)) {
+    if (matcher.regex.test(normalized)) {
+      return matcher.item;
+    }
+  }
+  return null;
 }
 
 /**
@@ -118,19 +168,44 @@ export function runServerDemoParse(
       if (!qPart || !aPart) continue;
       if (/which dosa/i.test(qPart)) {
         workingText = workingText.replace(/\b(dosas?|dose)\b/i, aPart);
+      } else if (/which would you like/i.test(qPart)) {
+        const choicesPart = qPart.replace(/^which would you like:\s*/i, '').replace(/\?$/, '');
+        const choices = choicesPart
+          .split(/\s+or\s+/i)
+          .map((c) => c.trim())
+          .filter(Boolean)
+          .sort((a, b) => b.length - a.length);
+        if (choices.length >= 2) {
+          const escapedChoices = choices
+            .map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+            .join('|');
+          const choicePattern = new RegExp(`(?:${escapedChoices})(?:\\s+or\\s+(?:${escapedChoices}))+`, 'i');
+          workingText = choicePattern.test(workingText)
+            ? workingText.replace(choicePattern, aPart)
+            : workingText.replace(/\b[^,]+\s+or\s+[^,]+\b/i, aPart);
+        }
       } else if (/how many/i.test(qPart)) {
         const dishMatch = qPart.match(/how many\s+([^?]+)/i)?.[1]?.trim();
         if (dishMatch) {
-          workingText = workingText.replace(
-            new RegExp(
-              `\\b(?:some|few|couple|two or three|ek do|do teen|one or two)?\\s*(${dishMatch.replace(
-                /[.*+?^${}()|[\]\\]/g,
-                '\\$&'
-              )})`,
-              'i'
-            ),
-            `${aPart} $1`
+          const escapedDish = dishMatch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const vagueOrDishRegex = new RegExp(
+            `(\\b(?:some|few|couple|several|two or three|ek do|do teen|one or two|2-3|1-2|thoda|swalpa)\\s+)?(${escapedDish})`,
+            'gi'
           );
+          let replaced = false;
+          workingText = workingText.replace(vagueOrDishRegex, (full, vaguePrefix, dishToken, offset, src) => {
+            if (replaced) return full;
+            if (vaguePrefix) {
+              replaced = true;
+              return `${aPart} ${dishToken}`;
+            }
+            const before = src.slice(0, offset);
+            if (QUANTITY_WORD_PREFIX_REGEX.test(before)) {
+              return full;
+            }
+            replaced = true;
+            return `${aPart} ${dishToken}`;
+          });
         }
       }
     }

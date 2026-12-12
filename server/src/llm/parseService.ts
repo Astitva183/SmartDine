@@ -44,8 +44,9 @@ export function validateAndSanitizeParseResponse(
     menuByLowerName.set(item.name.toLowerCase(), item);
   }
 
+  const activeOrder = currentOrder.filter((line) => line.item_status !== 'removed');
   const lineTargetIds = new Set<string>();
-  for (const line of currentOrder) {
+  for (const line of activeOrder) {
     lineTargetIds.add(line.line_id);
     lineTargetIds.add(line.menu_item_id);
   }
@@ -117,6 +118,7 @@ export function validateAndSanitizeParseResponse(
             item_name: item.name,
             modifier: cleanMod,
             valid_options: item.valid_modifiers.slice(0, 4),
+            quantity: op.quantity,
           });
         }
       }
@@ -137,7 +139,7 @@ export function validateAndSanitizeParseResponse(
         continue;
       }
       if (op.op === 'add_modifier') {
-        const targetLine = currentOrder.find(
+        const targetLine = activeOrder.find(
           (l) => l.line_id === op.target || l.menu_item_id === op.target
         );
         const item = targetLine ? menuById.get(targetLine.menu_item_id) : undefined;
@@ -151,6 +153,7 @@ export function validateAndSanitizeParseResponse(
             item_name: item.name,
             modifier: cleanMod,
             valid_options: item.valid_modifiers.slice(0, 4),
+            ...(targetLine ? { quantity: targetLine.quantity } : {}),
           });
           continue;
         }

@@ -26,6 +26,7 @@ export interface QuestionState {
 }
 
 export interface ClarificationSession {
+  tableNumber: number;
   originalTranscript: string;
   baseLines: WaiterOrderLine[];
   answers: Array<{ question: string; answer: string }>;

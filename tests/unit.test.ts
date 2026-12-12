@@ -21,6 +21,7 @@ import {
 } from '../server/src/stt/sarvamService.ts';
 import type { ServerEnv } from '../server/src/env.ts';
 import { SarvamSpeechProvider } from '../client/src/speech/sarvamSpeech.ts';
+import { BrowserSpeechProvider } from '../client/src/speech/browserSpeech.ts';
 
 const seedMenu = JSON.parse(
   fs.readFileSync(path.resolve('data/seed_menu.json'), 'utf-8')
@@ -158,6 +159,95 @@ test('runServerDemoParse resolves self-corrections, splits quantities, and handl
 
   const ambiguous = runServerDemoParse('Two dosa, one no onion', seedMenu, []);
   assert.equal(ambiguous.operations[0]?.op, 'ask_question');
+
+  // "A or B" clarification replacement picks clarified item without leaving both
+  const orClarified = runServerDemoParse(
+    'Two idli or plain dosa [Clarification: Which would you like: Idli or Plain Dosa? -> Plain Dosa]',
+    seedMenu,
+    []
+  );
+  assert.equal(orClarified.operations.length, 1);
+  assert.deepEqual(orClarified.operations[0], {
+    op: 'add_item',
+    menu_item_id: 'plain_dosa',
+    quantity: 2,
+    modifiers: [],
+  });
+
+  // Quantity clarification only replaces the unquantified dish occurrence
+  const partialQtyClarified = runServerDemoParse(
+    'Two masala dosa and plain dosa [Clarification: How many Plain Dosa? -> 1]',
+    seedMenu,
+    []
+  );
+  const partialAdds = partialQtyClarified.operations.filter((o) => o.op === 'add_item');
+  assert.deepEqual(partialAdds, [
+    { op: 'add_item', menu_item_id: 'masala_dosa', quantity: 2, modifiers: [] },
+    { op: 'add_item', menu_item_id: 'plain_dosa', quantity: 1, modifiers: [] },
+  ]);
+
+  // Extended numbers ("six"-"ten") and seed_menu valid modifiers vs unsupported "no cheese"
+  const allAvailableMenu = seedMenu.map((m) => ({ ...m, available: true }));
+  const extendedParsed = runServerDemoParse(
+    'Six idli less spicy, eight medu vada extra sambar, one filter coffee no sugar, one tea less milk, one masala dosa no cheese',
+    allAvailableMenu,
+    []
+  );
+  assert.ok(
+    extendedParsed.operations.some(
+      (o) =>
+        o.op === 'add_item' &&
+        o.menu_item_id === 'idli' &&
+        o.quantity === 6 &&
+        o.modifiers.includes('less spicy')
+    )
+  );
+  assert.ok(
+    extendedParsed.operations.some(
+      (o) =>
+        o.op === 'add_item' &&
+        o.menu_item_id === 'medu_vada' &&
+        o.quantity === 8 &&
+        o.modifiers.includes('extra sambar')
+    )
+  );
+  assert.ok(
+    extendedParsed.operations.some(
+      (o) =>
+        o.op === 'add_item' &&
+        o.menu_item_id === 'filter_coffee' &&
+        o.modifiers.includes('no sugar')
+    )
+  );
+  assert.ok(
+    extendedParsed.operations.some(
+      (o) =>
+        o.op === 'add_item' &&
+        o.menu_item_id === 'tea' &&
+        o.modifiers.includes('less milk')
+    )
+  );
+  assert.ok(
+    extendedParsed.operations.some(
+      (o) =>
+        o.op === 'add_item' &&
+        o.menu_item_id === 'masala_dosa' &&
+        o.modifiers.includes('no cheese')
+    ),
+    'demoParser should keep "no cheese" distinct from "extra cheese"'
+  );
+  const sanitizedExtended = validateAndSanitizeParseResponse(
+    extendedParsed,
+    allAvailableMenu,
+    [],
+    'Six idli less spicy, eight medu vada extra sambar, one filter coffee no sugar, one tea less milk, one masala dosa no cheese'
+  );
+  assert.equal(
+    sanitizedExtended.unsupported_modifiers?.some(
+      (u) => u.menu_item_id === 'masala_dosa' && u.modifier === 'no cheese' && u.quantity === 1
+    ),
+    true
+  );
 });
 
 test('Sarvam STT server helpers validate config, buffer limits, keyterms, and language hints', async () => {
@@ -307,11 +397,125 @@ test('SarvamSpeechProvider maps browser mic errors cleanly, handles non-JSON 502
     for (const fn of stopHooks) fn();
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(uploadCalls, 0, 'destroy() must detach recorder handlers and prevent ghost /api/stt uploads');
+
+    // 5. MediaRecorder.onerror detaches handlers and prevents ghost /api/stt upload if onstop fires afterward
+    let latestRec: {
+      onerror?: (e: unknown) => void;
+      onstop?: () => void;
+    } | null = null;
+    installEnv({
+      getUserMedia: async () => ({
+        getTracks: () => [{ stop() {}, onended: null }],
+        getAudioTracks: () => [{ stop() {}, onended: null }],
+      }),
+      mediaRecorderCtor: class ErroringRec {
+        static isTypeSupported() { return true; }
+        state = 'inactive';
+        mimeType = 'audio/webm';
+        ondataavailable?: (e: { data: Blob }) => void;
+        onstop?: () => void;
+        onerror?: (e: unknown) => void;
+        start() {
+          this.state = 'recording';
+          latestRec = this;
+        }
+        stop() {
+          this.state = 'inactive';
+        }
+      },
+      fetchImpl: (async () => {
+        uploadCalls += 1;
+        return new Response(JSON.stringify({ transcript: 'ghost' }), { status: 200 });
+      }) as typeof globalThis.fetch,
+    });
+
+    provider = new SarvamSpeechProvider();
+    let recErrCode = '';
+    provider.onError((e) => { recErrCode = e.code; });
+    await provider.startListening('en-IN');
+    const savedOnStop = latestRec?.onstop;
+    latestRec?.onerror?.({ error: { name: 'UnknownError', message: 'hw fail' } });
+    assert.equal(latestRec?.onstop, null);
+    savedOnStop?.();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(recErrCode, 'RECORDER_ERROR');
+    assert.equal(uploadCalls, 0, 'onerror() must detach recorder handlers before subsequent onstop');
   } finally {
     Object.defineProperty(globalThis, 'window', { configurable: true, value: origWindow });
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: origNavigator });
     Object.defineProperty(globalThis, 'MediaRecorder', { configurable: true, value: origMediaRecorder });
     globalThis.fetch = origFetch;
+  }
+});
+
+test('BrowserSpeechProvider emits EMPTY_TRANSCRIPT on silent onend and handles stop() throw safely', async () => {
+  const origWindow = globalThis.window;
+
+  interface MockRec {
+    lang: string;
+    interimResults: boolean;
+    continuous: boolean;
+    maxAlternatives: number;
+    onresult: ((e: unknown) => void) | null;
+    onerror: ((e: { error: string }) => void) | null;
+    onend: (() => void) | null;
+    start(): void;
+    stop(): void;
+    abort(): void;
+  }
+
+  let throwOnStop = false;
+  let lastInstance: MockRec | null = null;
+
+  class MockSpeechRecognition implements MockRec {
+    lang = '';
+    interimResults = false;
+    continuous = false;
+    maxAlternatives = 1;
+    onresult: ((e: unknown) => void) | null = null;
+    onerror: ((e: { error: string }) => void) | null = null;
+    onend: (() => void) | null = null;
+    start() {
+      lastInstance = this;
+    }
+    stop() {
+      if (throwOnStop) {
+        throw new Error('InvalidStateError');
+      }
+      this.onend?.();
+    }
+    abort() {}
+  }
+
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { SpeechRecognition: MockSpeechRecognition },
+  });
+
+  try {
+    // 1. Silent onend emits EMPTY_TRANSCRIPT
+    const browser = new BrowserSpeechProvider();
+    const errors: Array<{ code: string }> = [];
+    browser.onError((e) => errors.push(e));
+    await browser.startListening('en-IN');
+    lastInstance?.onend?.();
+    assert.deepEqual(errors.map((e) => e.code), ['EMPTY_TRANSCRIPT']);
+
+    // 2. onerror followed by onend must not emit duplicate EMPTY_TRANSCRIPT
+    errors.length = 0;
+    await browser.startListening('en-IN');
+    lastInstance?.onerror?.({ error: 'no-speech' });
+    lastInstance?.onend?.();
+    assert.deepEqual(errors.map((e) => e.code), ['BROWSER_NO-SPEECH']);
+
+    // 3. Throwing stop() is caught and emits EMPTY_TRANSCRIPT
+    errors.length = 0;
+    throwOnStop = true;
+    await browser.startListening('en-IN');
+    browser.stopListening();
+    assert.deepEqual(errors.map((e) => e.code), ['EMPTY_TRANSCRIPT']);
+  } finally {
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: origWindow });
   }
 });
 

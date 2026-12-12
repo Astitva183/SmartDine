@@ -4,6 +4,7 @@ import type { FewShotExample, MenuItem, OrderLineInput } from '@smartdine/shared
 import { REPO_ROOT } from '../env.js';
 
 let cachedExamples: FewShotExample[] | null = null;
+let cachedCompactExamplesJson: string | null = null;
 
 export function loadFewShotExamples(): FewShotExample[] {
   if (cachedExamples) return cachedExamples;
@@ -11,6 +12,18 @@ export function loadFewShotExamples(): FewShotExample[] {
   const raw = fs.readFileSync(examplesPath, 'utf-8');
   cachedExamples = JSON.parse(raw) as FewShotExample[];
   return cachedExamples;
+}
+
+function getCompactExamplesJson(): string {
+  if (cachedCompactExamplesJson) return cachedCompactExamplesJson;
+  const compactExamples = loadFewShotExamples().map((ex) => ({
+    transcript: ex.transcript,
+    current_order: ex.current_order,
+    ...(ex.menu_overrides ? { menu_overrides: ex.menu_overrides } : {}),
+    output: ex.expected_output,
+  }));
+  cachedCompactExamplesJson = JSON.stringify(compactExamples);
+  return cachedCompactExamplesJson;
 }
 
 export const SYSTEM_PROMPT = `You convert a restaurant waiter's spoken order into structured operations on an order. The waiter speaks a natural mix of Kannada, Hindi, and English (in Latin, Kannada, or Devanagari script) with fillers, hesitations, and self-corrections.
@@ -48,8 +61,6 @@ export function buildParseUserPrompt(params: {
   transcript: string;
   retryFeedback?: string;
 }): string {
-  const examples = loadFewShotExamples();
-
   const compactMenu = params.menu.map((item) => ({
     id: item.id,
     name: item.name,
@@ -60,16 +71,9 @@ export function buildParseUserPrompt(params: {
     available: item.available,
   }));
 
-  const compactExamples = examples.map((ex) => ({
-    transcript: ex.transcript,
-    current_order: ex.current_order,
-    ...(ex.menu_overrides ? { menu_overrides: ex.menu_overrides } : {}),
-    output: ex.expected_output,
-  }));
-
   const parts = [
     `LIVE MENU (JSON):\n${JSON.stringify(compactMenu)}`,
-    `FEW-SHOT EXAMPLES:\n${JSON.stringify(compactExamples)}`,
+    `FEW-SHOT EXAMPLES:\n${getCompactExamplesJson()}`,
     `CURRENT ORDER FOR TABLE ${params.tableNumber}:\n${JSON.stringify(params.currentOrder)}`,
     `NEW WAITER TRANSCRIPT:\n${JSON.stringify(params.transcript)}`,
   ];

@@ -5,10 +5,14 @@ import type { MenuItem } from '@smartdine/shared';
 import { hasSupabaseServerConfig, loadEnv, REPO_ROOT } from '../env.js';
 import { createSupabaseAdminClient } from './supabase.js';
 
+let cachedSeedMenu: MenuItem[] | null = null;
+
 export function loadCanonicalSeedMenu(): MenuItem[] {
+  if (cachedSeedMenu) return cachedSeedMenu;
   const seedPath = path.join(REPO_ROOT, 'data', 'seed_menu.json');
   const raw = fs.readFileSync(seedPath, 'utf-8');
-  return JSON.parse(raw) as MenuItem[];
+  cachedSeedMenu = JSON.parse(raw) as MenuItem[];
+  return cachedSeedMenu;
 }
 
 /**

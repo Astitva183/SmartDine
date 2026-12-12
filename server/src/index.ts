@@ -1,5 +1,5 @@
 import cors from 'cors';
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import { SMARTDINE_CONFIG } from '@smartdine/shared';
 import {
   hasGeminiConfig,
@@ -16,6 +16,7 @@ import { createMenuRouter } from './routes/menu.js';
 import { createTicketsRouter } from './routes/tickets.js';
 import { createSttRouter } from './routes/stt.js';
 import { createParseRouter } from './routes/parse.js';
+import { withTimeout } from './utils.js';
 
 const env = loadEnv();
 const app = express();
@@ -34,6 +35,8 @@ app.get('/api/health', async (_req, res) => {
       restaurant: SMARTDINE_CONFIG.restaurantName,
       demoMode: env.demoMode,
       sttProvider: env.sttProvider,
+      sarvamConfigured: hasSarvamSttConfig(env),
+      geminiConfigured: hasGeminiConfig(env),
       supabaseConnected: false,
       menuCount: 0,
       error: 'Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY in .env',
@@ -42,12 +45,11 @@ app.get('/api/health', async (_req, res) => {
   }
 
   try {
-    const menuCount = await Promise.race([
+    const menuCount = await withTimeout(
       menuRepo.countMenuItems(),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Supabase health check timed out after 5s')), 5000)
-      ),
-    ]);
+      5000,
+      'Supabase health check timed out after 5s'
+    );
     res.json({
       ok: true,
       restaurant: SMARTDINE_CONFIG.restaurantName,
@@ -64,6 +66,8 @@ app.get('/api/health', async (_req, res) => {
       restaurant: SMARTDINE_CONFIG.restaurantName,
       demoMode: env.demoMode,
       sttProvider: env.sttProvider,
+      sarvamConfigured: hasSarvamSttConfig(env),
+      geminiConfigured: hasGeminiConfig(env),
       supabaseConnected: false,
       menuCount: 0,
       error: err instanceof Error ? err.message : 'Supabase connection error',
@@ -75,6 +79,21 @@ app.use('/api/menu', createMenuRouter(() => menuRepo));
 app.use('/api/tickets', createTicketsRouter(() => ticketRepo));
 app.use('/api/stt', createSttRouter(env, () => menuRepo));
 app.use('/api/parse', createParseRouter(env, () => menuRepo));
+
+app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+  if (res.headersSent) {
+    next(err);
+    return;
+  }
+  if (err instanceof SyntaxError && 'status' in err && (err as { status?: number }).status === 400) {
+    res.status(400).json({ error: 'Malformed JSON request body', code: 'INVALID_JSON' });
+    return;
+  }
+  res.status(500).json({
+    error: err instanceof Error ? err.message : 'Unexpected server error',
+    code: 'INTERNAL_ERROR',
+  });
+});
 
 function start() {
   const sttWarning = validateSttEnv(env);

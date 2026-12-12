@@ -66,7 +66,7 @@ export async function callGeminiJson(
   )}:generateContent`;
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15_000);
+  const timeoutId = setTimeout(() => controller.abort(), 11_000);
 
   let response: Response;
   try {
@@ -98,7 +98,7 @@ export async function callGeminiJson(
     if (err instanceof Error && err.name === 'AbortError') {
       throw new GeminiApiError(
         504,
-        'Gemini order parsing timed out after 15s. Please try again.',
+        'Gemini order parsing timed out after 11s. Please try again.',
         'UPSTREAM_TIMEOUT'
       );
     }

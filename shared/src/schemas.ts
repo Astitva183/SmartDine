@@ -57,6 +57,7 @@ export const UnsupportedModifierReportSchema = z.object({
   item_name: z.string().min(1),
   modifier: z.string().min(1),
   valid_options: z.array(z.string().min(1)),
+  quantity: z.number().int().positive().optional(),
 });
 
 export const ParseResponseSchema = z.object({

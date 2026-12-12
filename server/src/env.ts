@@ -24,9 +24,12 @@ export interface ServerEnv {
 }
 
 export function loadEnv(): ServerEnv {
+  const rawPort = Number((process.env.PORT || '3001').trim());
+  const port = Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535 ? rawPort : 3001;
+
   return {
-    demoMode: (process.env.DEMO_MODE ?? 'true').toLowerCase() !== 'false',
-    port: Number(process.env.PORT || 3001),
+    demoMode: (process.env.DEMO_MODE ?? 'true').trim().toLowerCase() !== 'false',
+    port,
     sttProvider: (process.env.STT_PROVIDER || 'sarvam').trim().toLowerCase(),
     sttApiKey: process.env.STT_API_KEY || '',
     sarvamSttModel: (process.env.SARVAM_STT_MODEL || 'saaras:v4').trim(),
