@@ -2,51 +2,227 @@
 @import "../design-system/tokens.css";
 
 @layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+
   body {
-    font-family: var(--sd-font-body);
-    background-color: var(--sd-cream);
-    color: var(--sd-charcoal);
+    font-family: var(--font-sans);
+    font-variation-settings: "wdth" 100;
+    background-color: var(--color-steel);
+    color: var(--color-ink);
     -webkit-tap-highlight-color: transparent;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
 
-  h1,
-  h2,
-  h3,
-  h4 {
-    font-family: var(--sd-font-heading);
+  :focus-visible {
+    outline: 3px solid var(--color-turmeric);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-turmeric);
+    color: var(--color-ink);
   }
 }
 
-.sd-light-theme {
-  font-family: var(--sd-font-body);
-  background-color: var(--sd-cream);
-  color: var(--sd-charcoal);
+/* Variable-width utilities: Anek's width axis is part of the voice. */
+@utility font-wide {
+  font-variation-settings: "wdth" 118;
+}
+@utility font-cond {
+  font-variation-settings: "wdth" 80;
+}
+@utility font-normal-width {
+  font-variation-settings: "wdth" 100;
 }
 
-.sd-chef-theme {
-  font-family: var(--sd-font-body);
-  background-color: var(--sd-charcoal);
-  color: var(--sd-cream);
+@utility font-kannada {
+  font-family: var(--font-kannada);
 }
 
-.sd-heading {
-  font-family: var(--sd-font-heading);
+@utility tnum {
+  font-variant-numeric: tabular-nums;
 }
 
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
+/* Brushed stainless steel, used for the kitchen ticket rail and mic rim. */
+@utility steel-brushed {
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.18) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, #F3F5F3 0%, #C5CCC7 45%, #9AA59E 55%, #D7DCD8 100%);
 }
-.no-scrollbar {
+
+/* Faint chalk dust & overhead pass lamp vignette on the kitchen wall. */
+@utility chalkboard {
+  background-color: var(--color-chalk-board);
+  background-image:
+    radial-gradient(ellipse 65% 40% at 50% 0%, rgba(244, 180, 0, 0.08), transparent 65%),
+    radial-gradient(circle at 20% 10%, rgba(238, 242, 234, 0.06), transparent 40%),
+    radial-gradient(circle at 85% 70%, rgba(30, 122, 70, 0.12), transparent 45%),
+    radial-gradient(rgba(238, 242, 234, 0.04) 1px, transparent 1px);
+  background-size: auto, auto, auto, 24px 24px;
+}
+
+/* Subtle architectural dot grid for brushed steel floor surfaces. */
+@utility steel-canvas {
+  background-color: var(--color-steel);
+  background-image:
+    radial-gradient(ellipse 70% 45% at 20% 0%, rgba(244, 180, 0, 0.08), transparent 65%),
+    radial-gradient(ellipse 60% 40% at 90% 15%, rgba(30, 122, 70, 0.07), transparent 60%),
+    radial-gradient(rgba(15, 42, 29, 0.07) 1px, transparent 1px);
+  background-size: auto, auto, 24px 24px;
+}
+
+/* Frosted elevated paper panel with specular top edge. */
+@utility glass-paper {
+  background: linear-gradient(180deg, rgba(251, 252, 250, 0.94) 0%, rgba(251, 252, 250, 0.84) 100%);
+  backdrop-filter: blur(18px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 18px 40px -22px rgba(15, 42, 29, 0.25);
+}
+
+/* ------------------------------------------------------------------
+   Glass system for bars and tabs.
+   Bars blur what scrolls and moves behind them; tracks are recessed;
+   pills are raised lenses with a specular highlight. In Chromium the
+   bars also bend the backdrop slightly through #sd-glass-refract
+   (see GlassFilter.tsx); other browsers get the plain frost.
+   ------------------------------------------------------------------ */
+@utility glass-bar {
+  background: linear-gradient(180deg, rgba(251, 252, 250, 0.66) 0%, rgba(232, 236, 232, 0.46) 100%);
+  -webkit-backdrop-filter: blur(16px) saturate(175%);
+  backdrop-filter: blur(16px) saturate(175%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -1px 0 rgba(15, 42, 29, 0.08),
+    0 12px 28px -20px rgba(15, 42, 29, 0.45);
+}
+
+@utility glass-bar-dark {
+  background: linear-gradient(180deg, rgba(36, 64, 52, 0.6) 0%, rgba(20, 44, 34, 0.5) 100%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.28),
+    0 14px 32px -20px rgba(0, 0, 0, 0.7);
+}
+
+/* Dark glass that still has to carry light text, e.g. the waiter's mic dock */
+@utility glass-ink {
+  background: linear-gradient(180deg, rgba(24, 52, 39, 0.84) 0%, rgba(15, 42, 29, 0.9) 100%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  backdrop-filter: blur(20px) saturate(170%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 -18px 40px -22px rgba(15, 42, 29, 0.55);
+}
+
+@utility glass-track {
+  background: rgba(15, 42, 29, 0.06);
+  -webkit-backdrop-filter: blur(10px) saturate(160%);
+  backdrop-filter: blur(10px) saturate(160%);
+  box-shadow:
+    inset 0 1px 2px rgba(15, 42, 29, 0.12),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.75);
+}
+
+@utility glass-track-dark {
+  background: rgba(0, 0, 0, 0.22);
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
+  backdrop-filter: blur(10px) saturate(150%);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.4),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.07);
+}
+
+/* Raised clear lens: the selected tab on a light or chalk surface */
+@utility glass-pill {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(246, 248, 245, 0.7) 100%);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -2px 5px rgba(15, 42, 29, 0.07),
+    0 1px 1px rgba(15, 42, 29, 0.08),
+    0 6px 16px -6px rgba(15, 42, 29, 0.38);
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: radial-gradient(120% 90% at 28% 0%, rgba(255, 255, 255, 0.85), transparent 55%);
+  }
+}
+
+/* Smoked lens: the selected chip on a light surface, carrying light text */
+@utility glass-pill-ink {
+  background: linear-gradient(180deg, rgba(36, 70, 54, 0.95) 0%, rgba(15, 42, 29, 0.98) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.3),
+    0 6px 14px -6px rgba(15, 42, 29, 0.65);
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: radial-gradient(110% 80% at 30% 0%, rgba(255, 255, 255, 0.2), transparent 55%);
+  }
+}
+
+/* Clear lens on a dark surface, carrying light text */
+@utility glass-pill-dark {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.07) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    0 8px 18px -8px rgba(0, 0, 0, 0.6);
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: radial-gradient(110% 80% at 30% 0%, rgba(255, 255, 255, 0.22), transparent 55%);
+  }
+}
+
+/* Chromium: bend the backdrop through the SVG lens before frosting it */
+.sd-refract .glass-bar {
+  backdrop-filter: url(#sd-glass-refract) blur(14px) saturate(175%);
+}
+.sd-refract .glass-bar-dark {
+  backdrop-filter: url(#sd-glass-refract) blur(16px) saturate(160%);
+}
+
+/* Perforated tear-off bottom edge for paper KOT slips. */
+@utility perforated {
+  -webkit-mask:
+    radial-gradient(circle 5px at 50% 100%, transparent 98%, #000) 0 0 / 14px 100% repeat-x;
+  mask:
+    radial-gradient(circle 5px at 50% 100%, transparent 98%, #000) 0 0 / 14px 100% repeat-x;
+}
+
+@utility no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-ping,
-  .animate-pulse,
-  .animate-spin {
-    animation: none !important;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
   }
 }
 
@@ -77,8 +253,9 @@
     max-height: none !important;
     overflow: visible !important;
     background: #ffffff !important;
-    color: #000000 !important;
     box-shadow: none !important;
     border: none !important;
+    -webkit-mask: none !important;
+    mask: none !important;
   }
 }

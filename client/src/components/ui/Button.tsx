@@ -4,6 +4,7 @@ import { SD_MOTION } from '../../design-system/tokens';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'success' | 'danger' | 'ghost';
 export type ButtonSize = 'sm' | 'md' | 'lg';
+/** light = steel floor surfaces, dark = chalkboard kitchen wall */
 export type UiSurface = 'light' | 'dark';
 
 interface ButtonProps extends Omit<HTMLMotionProps<'button'>, 'children'> {
@@ -13,36 +14,30 @@ interface ButtonProps extends Omit<HTMLMotionProps<'button'>, 'children'> {
   children: ReactNode;
 }
 
-const DARK_VARIANTS: Record<ButtonVariant, string> = {
+const LIGHT: Record<ButtonVariant, string> = {
   primary:
-    'bg-[#D97745] text-[#24231F] hover:bg-[#C46433] border border-[#D97745] font-bold shadow-xs',
-  secondary:
-    'bg-[#3D3A33] text-[#F5F0E7] hover:bg-[#4F4B42] border border-[#5B564C] font-semibold',
+    'bg-turmeric text-ink border-turmeric-deep/40 hover:bg-[#FFC21A] shadow-[inset_0_-2px_0_rgba(15,42,29,0.18)]',
+  secondary: 'bg-paper text-ink border-steel-3 hover:border-ink-3 hover:bg-white',
   success:
-    'bg-[#43866B] text-[#F5F0E7] hover:bg-[#366E57] border border-[#43866B] font-bold shadow-xs',
+    'bg-leaf text-white border-leaf-deep hover:bg-leaf-deep shadow-[inset_0_-2px_0_rgba(0,0,0,0.18)]',
   danger:
-    'bg-[#B94A48] text-[#F5F0E7] hover:bg-[#9B3937] border border-[#B94A48] font-bold shadow-xs',
-  ghost:
-    'bg-transparent text-[#F5F0E7] hover:bg-[#3D3A33] border border-[#4F4B42] font-semibold',
+    'bg-kumkum text-white border-kumkum-deep hover:bg-kumkum-deep shadow-[inset_0_-2px_0_rgba(0,0,0,0.18)]',
+  ghost: 'bg-transparent text-ink border-transparent hover:bg-steel-2',
 };
 
-const LIGHT_VARIANTS: Record<ButtonVariant, string> = {
+const DARK: Record<ButtonVariant, string> = {
   primary:
-    'bg-[#D97745] text-[#24231F] hover:bg-[#C46433] border border-[#D97745] font-bold shadow-xs',
-  secondary:
-    'bg-[#FDFBF7] text-[#24231F] hover:bg-[#EFE7DA] border border-[#D8CFC0] font-semibold',
-  success:
-    'bg-[#366E57] text-[#F5F0E7] hover:bg-[#2B5946] border border-[#366E57] font-bold shadow-xs',
-  danger:
-    'bg-[#B94A48] text-[#FDFBF7] hover:bg-[#9B3937] border border-[#B94A48] font-bold shadow-xs',
-  ghost:
-    'bg-transparent text-[#24231F] hover:bg-[#EDE5D8] border border-[#D8CFC0] font-semibold',
+    'bg-turmeric text-ink border-turmeric hover:bg-[#FFC21A] shadow-[inset_0_-2px_0_rgba(15,42,29,0.25)]',
+  secondary: 'bg-chalk-board-2 text-chalk border-chalk-line hover:border-chalk-muted',
+  success: 'bg-leaf text-white border-[#2C9A5B] hover:bg-[#23894F]',
+  danger: 'bg-kumkum text-white border-[#E0485C] hover:bg-kumkum-deep',
+  ghost: 'bg-transparent text-chalk border-chalk-line hover:bg-chalk-board-2',
 };
 
-const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'min-h-10 px-3 py-1.5 text-xs rounded-xl',
-  md: 'min-h-12 px-4 py-2.5 text-sm rounded-xl',
-  lg: 'min-h-14 px-5 py-3 text-base rounded-2xl',
+const SIZE: Record<ButtonSize, string> = {
+  sm: 'min-h-10 px-3.5 text-sm rounded-xl',
+  md: 'min-h-12 px-4 text-[0.95rem] rounded-[14px]',
+  lg: 'min-h-14 px-5 text-lg rounded-2xl',
 };
 
 export function Button({
@@ -55,15 +50,15 @@ export function Button({
   type = 'button',
   ...rest
 }: ButtonProps) {
-  const variantClasses = surface === 'light' ? LIGHT_VARIANTS[variant] : DARK_VARIANTS[variant];
+  const tone = surface === 'light' ? LIGHT[variant] : DARK[variant];
 
   return (
     <motion.button
       type={type}
       disabled={disabled}
-      whileTap={disabled ? undefined : { scale: 0.97 }}
+      whileTap={disabled ? undefined : { scale: 0.965, y: 1 }}
       transition={SD_MOTION.micro}
-      className={`inline-flex items-center justify-center gap-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D97745] disabled:cursor-not-allowed disabled:opacity-45 ${SIZE_CLASSES[size]} ${variantClasses} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 border font-semibold leading-none transition-[background-color,border-color,color,opacity] duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${SIZE[size]} ${tone} ${className}`}
       {...rest}
     >
       {children}

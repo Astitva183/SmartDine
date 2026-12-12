@@ -10,35 +10,27 @@ interface CardProps {
   animateIn?: boolean;
 }
 
-export function Card({
-  children,
-  surface = 'dark',
-  className = '',
-  animateIn = false,
-}: CardProps) {
-  const surfaceClasses =
+/** Plain surface. Kept deliberately quiet: hierarchy comes from layout, not chrome. */
+export function Card({ children, surface = 'dark', className = '', animateIn = false }: CardProps) {
+  const tone =
     surface === 'light'
-      ? 'border-[#E2DACD] bg-[#FDFBF7] text-[#24231F] shadow-sm'
-      : 'border-[#4F4B42] bg-[#33312B] text-[#F5F0E7] shadow-lg';
+      ? 'border-steel-3 bg-paper text-ink'
+      : 'border-chalk-line bg-chalk-board-2 text-chalk';
 
   if (animateIn) {
     return (
       <motion.section
         layout
-        initial={{ opacity: 0, y: 10, scale: 0.99 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.97 }}
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.98 }}
         transition={SD_MOTION.card}
-        className={`rounded-2xl border ${surfaceClasses} ${className}`}
+        className={`rounded-[20px] border ${tone} ${className}`}
       >
         {children}
       </motion.section>
     );
   }
 
-  return (
-    <section className={`rounded-2xl border ${surfaceClasses} ${className}`}>
-      {children}
-    </section>
-  );
+  return <section className={`rounded-[20px] border ${tone} ${className}`}>{children}</section>;
 }

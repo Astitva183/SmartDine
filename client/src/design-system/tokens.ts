@@ -1,40 +1,28 @@
+/**
+ * JS mirror of tokens.css for places that need raw values (motion, canvas, inline styles).
+ */
 export const SD_COLORS = {
-  charcoal: '#24231F',
-  charcoalDeep: '#1B1A17',
-  espresso: '#33312B',
-  espressoElevated: '#3D3A33',
-  espressoBorder: '#4F4B42',
-  terracotta: '#D97745',
-  terracottaHover: '#C46433',
-  terracottaSoft: '#F7E8DF',
-  cream: '#F5F0E7',
-  creamCard: '#FDFBF7',
-  creamRecessed: '#EDE5D8',
-  creamBorder: '#E2DACD',
-  creamMuted: '#C8C1B4',
-  inkMuted: '#5E5A50',
-  brickRed: '#B94A48',
-  brickRedDark: '#9B3937',
-  sageGreen: '#43866B',
-  sageGreenDark: '#366E57',
-} as const;
-
-export const SD_SPACING = {
-  xs: 4,
-  sm: 8,
-  md: 16,
-  lg: 24,
-  xl: 32,
-  touchMin: 48,
-  touchHero: 56,
-} as const;
-
-export const SD_RADII = {
-  sm: '0.5rem',
-  md: '0.75rem',
-  lg: '1rem',
-  xl: '1.5rem',
-  pill: '9999px',
+  ink: '#0F2A1D',
+  ink2: '#3D5247',
+  ink3: '#5A6C62',
+  steel: '#E8ECE8',
+  steel2: '#DCE2DD',
+  steel3: '#C3CCC5',
+  paper: '#FBFCFA',
+  leaf: '#1E7A46',
+  leafDeep: '#145A33',
+  leafTint: '#DCEFE2',
+  turmeric: '#F4B400',
+  turmericDeep: '#C98F00',
+  turmericTint: '#FDF1C7',
+  kumkum: '#C8243A',
+  kumkumDeep: '#9E1A2C',
+  kumkumTint: '#FBE3E6',
+  chalkBoard: '#1F3A2F',
+  chalkBoard2: '#284838',
+  chalkLine: '#3B5C4B',
+  chalk: '#EEF2EA',
+  chalkMuted: '#A9BDB1',
 } as const;
 
 export const SD_BREAKPOINTS = {
@@ -45,13 +33,21 @@ export const SD_BREAKPOINTS = {
   kdsWide: 1536,
 } as const;
 
+const EASE_OUT = [0.22, 1, 0.36, 1] as const;
+
 export const SD_MOTION = {
-  /** 120-180ms micro-interactions (button taps, toggles, chips) */
-  micro: { duration: 0.15, ease: 'easeOut' as const },
-  /** 180-250ms sheets, drawers, modals, alerts */
-  dialog: { duration: 0.21, ease: [0.22, 1, 0.36, 1] as const },
-  /** 200-280ms card entrances & ticket status updates */
-  card: { duration: 0.24, ease: [0.22, 1, 0.36, 1] as const },
-  /** 250-350ms route / view transitions */
-  page: { duration: 0.26, ease: [0.22, 1, 0.36, 1] as const },
+  /** Taps, toggles, chips */
+  micro: { duration: 0.16, ease: EASE_OUT },
+  /** Sheets, dialogs, alerts */
+  dialog: { duration: 0.28, ease: EASE_OUT },
+  /** Rows and slips entering or changing */
+  card: { duration: 0.32, ease: EASE_OUT },
+  /** Route changes */
+  page: { duration: 0.36, ease: EASE_OUT },
+  /** Physical things: knobs, pills sliding under tabs, stamps */
+  spring: { type: 'spring' as const, stiffness: 520, damping: 34, mass: 0.8 },
+  /** A paper slip swinging on the kitchen rail */
+  swing: { type: 'spring' as const, stiffness: 140, damping: 9, mass: 0.9 },
+  /** Bottom sheets */
+  sheet: { type: 'spring' as const, stiffness: 380, damping: 36 },
 } as const;

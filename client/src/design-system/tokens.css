@@ -1,58 +1,61 @@
-:root {
-  /* Official SmartDine Color System */
-  --sd-charcoal: #24231F;
-  --sd-charcoal-deep: #1B1A17;
-  --sd-espresso: #33312B;
-  --sd-espresso-elevated: #3D3A33;
-  --sd-espresso-border: #4F4B42;
-  --sd-terracotta: #D97745;
-  --sd-terracotta-hover: #C46433;
-  --sd-terracotta-soft: #F7E8DF;
-  --sd-cream: #F5F0E7;
-  --sd-cream-card: #FDFBF7;
-  --sd-cream-recessed: #EDE5D8;
-  --sd-cream-border: #E2DACD;
-  --sd-cream-muted: #C8C1B4;
-  --sd-ink-muted: #5E5A50;
-  --sd-brick-red: #B94A48;
-  --sd-brick-red-dark: #9B3937;
-  --sd-sage-green: #43866B;
-  --sd-sage-green-dark: #366E57;
+/*
+ * SmartDine design tokens: "Steel, leaf & chalk".
+ * Drawn from a Bengaluru darshini: stainless steel counters, banana-leaf
+ * green, turmeric, kumkum red, and the green chalkboard menu on the wall.
+ *
+ * Registered as Tailwind v4 theme values so components can use
+ * bg-leaf, text-ink-2, border-steel-3, bg-turmeric/20, etc.
+ */
+@theme {
+  /* Ink (text on light surfaces) */
+  --color-ink: #0F2A1D;
+  --color-ink-2: #3D5247;
+  --color-ink-3: #5A6C62;
 
-  /* Typography */
-  --sd-font-heading: "Manrope", system-ui, -apple-system, sans-serif;
-  --sd-font-body: "Inter", system-ui, -apple-system, sans-serif;
-  --sd-text-display: 1.875rem;
-  --sd-text-title: 1.25rem;
-  --sd-text-body: 0.9375rem;
-  --sd-text-caption: 0.75rem;
+  /* Steel (waiter floor surfaces) */
+  --color-steel: #E8ECE8;
+  --color-steel-2: #DCE2DD;
+  --color-steel-3: #C3CCC5;
+  --color-paper: #FBFCFA;
 
-  /* Spacing Scale (8px cadence) */
-  --sd-space-1: 0.25rem;
-  --sd-space-2: 0.5rem;
-  --sd-space-3: 0.75rem;
-  --sd-space-4: 1rem;
-  --sd-space-5: 1.25rem;
-  --sd-space-6: 1.5rem;
-  --sd-space-8: 2rem;
+  /* Banana leaf: confirmed, ready, sent */
+  --color-leaf: #1E7A46;
+  --color-leaf-deep: #145A33;
+  --color-leaf-tint: #DCEFE2;
 
-  /* Border Radii */
-  --sd-radius-sm: 0.5rem;
-  --sd-radius-md: 0.75rem;
-  --sd-radius-lg: 1rem;
-  --sd-radius-xl: 1.5rem;
-  --sd-radius-pill: 9999px;
+  /* Turmeric: the voice and the main action */
+  --color-turmeric: #F4B400;
+  --color-turmeric-deep: #C98F00;
+  --color-turmeric-tint: #FDF1C7;
 
-  /* Elevation & Shadows */
-  --sd-shadow-xs: 0 1px 2px rgba(36, 35, 31, 0.06);
-  --sd-shadow-sm: 0 2px 8px rgba(36, 35, 31, 0.08);
-  --sd-shadow-md: 0 8px 20px rgba(36, 35, 31, 0.12);
-  --sd-shadow-lg: 0 16px 36px rgba(27, 26, 23, 0.22);
+  /* Kumkum: dietary flags, problems, late tickets */
+  --color-kumkum: #C8243A;
+  --color-kumkum-deep: #9E1A2C;
+  --color-kumkum-tint: #FBE3E6;
 
-  /* Motion Durations & Easing */
-  --sd-motion-micro: 150ms;
-  --sd-motion-dialog: 210ms;
-  --sd-motion-card: 240ms;
-  --sd-motion-page: 280ms;
-  --sd-ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Chalkboard (kitchen wall) */
+  --color-chalk-board: #1F3A2F;
+  --color-chalk-board-2: #284838;
+  --color-chalk-line: #3B5C4B;
+  --color-chalk: #EEF2EA;
+  --color-chalk-muted: #A9BDB1;
+
+  /* Type */
+  --font-sans: "Anek Latin", ui-sans-serif, system-ui, sans-serif;
+  --font-kannada: "Anek Kannada", "Anek Latin", ui-sans-serif, sans-serif;
+
+  /* Motion */
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* Shadows: tinted toward leaf-ink, never flat grey */
+  --shadow-slip: 0 1px 0 rgba(15, 42, 29, 0.08), 0 10px 24px -12px rgba(6, 20, 13, 0.55);
+  --shadow-dock: 0 -12px 32px -16px rgba(15, 42, 29, 0.45);
+  --shadow-lift: 0 18px 40px -18px rgba(15, 42, 29, 0.45);
+
+  --animate-shimmer: sd-shimmer 1.4s ease-in-out infinite;
+  @keyframes sd-shimmer {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(100%); }
+  }
 }
