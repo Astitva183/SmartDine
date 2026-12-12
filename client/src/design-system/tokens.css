@@ -1,0 +1,58 @@
+:root {
+  /* Official SmartDine Color System */
+  --sd-charcoal: #24231F;
+  --sd-charcoal-deep: #1B1A17;
+  --sd-espresso: #33312B;
+  --sd-espresso-elevated: #3D3A33;
+  --sd-espresso-border: #4F4B42;
+  --sd-terracotta: #D97745;
+  --sd-terracotta-hover: #C46433;
+  --sd-terracotta-soft: #F7E8DF;
+  --sd-cream: #F5F0E7;
+  --sd-cream-card: #FDFBF7;
+  --sd-cream-recessed: #EDE5D8;
+  --sd-cream-border: #E2DACD;
+  --sd-cream-muted: #C8C1B4;
+  --sd-ink-muted: #5E5A50;
+  --sd-brick-red: #B94A48;
+  --sd-brick-red-dark: #9B3937;
+  --sd-sage-green: #43866B;
+  --sd-sage-green-dark: #366E57;
+
+  /* Typography */
+  --sd-font-heading: "Manrope", system-ui, -apple-system, sans-serif;
+  --sd-font-body: "Inter", system-ui, -apple-system, sans-serif;
+  --sd-text-display: 1.875rem;
+  --sd-text-title: 1.25rem;
+  --sd-text-body: 0.9375rem;
+  --sd-text-caption: 0.75rem;
+
+  /* Spacing Scale (8px cadence) */
+  --sd-space-1: 0.25rem;
+  --sd-space-2: 0.5rem;
+  --sd-space-3: 0.75rem;
+  --sd-space-4: 1rem;
+  --sd-space-5: 1.25rem;
+  --sd-space-6: 1.5rem;
+  --sd-space-8: 2rem;
+
+  /* Border Radii */
+  --sd-radius-sm: 0.5rem;
+  --sd-radius-md: 0.75rem;
+  --sd-radius-lg: 1rem;
+  --sd-radius-xl: 1.5rem;
+  --sd-radius-pill: 9999px;
+
+  /* Elevation & Shadows */
+  --sd-shadow-xs: 0 1px 2px rgba(36, 35, 31, 0.06);
+  --sd-shadow-sm: 0 2px 8px rgba(36, 35, 31, 0.08);
+  --sd-shadow-md: 0 8px 20px rgba(36, 35, 31, 0.12);
+  --sd-shadow-lg: 0 16px 36px rgba(27, 26, 23, 0.22);
+
+  /* Motion Durations & Easing */
+  --sd-motion-micro: 150ms;
+  --sd-motion-dialog: 210ms;
+  --sd-motion-card: 240ms;
+  --sd-motion-page: 280ms;
+  --sd-ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+}
