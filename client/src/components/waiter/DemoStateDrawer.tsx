@@ -1,9 +1,8 @@
-import { useEffect } from 'react';
-import { Sparkles, X } from 'lucide-react';
+import { Mic } from 'lucide-react';
 import { motion } from 'motion/react';
 import { DEMO_UTTERANCE_PRESETS } from '../../data/mockWaiterData';
 import { SD_MOTION } from '../../design-system/tokens';
-import { Button } from '../ui/Button';
+import { Sheet } from '../ui/Sheet';
 
 export type DemoStateTrigger =
   | 'empty'
@@ -21,121 +20,71 @@ interface DemoStateDrawerProps {
 }
 
 const STATE_BUTTONS: Array<{ id: DemoStateTrigger; label: string }> = [
-  { id: 'empty', label: 'Clear Draft' },
-  { id: 'listening', label: 'Mic: Listening' },
-  { id: 'thinking', label: 'Mic: Thinking' },
-  { id: 'question', label: 'Question Card' },
-  { id: 'unavailable', label: 'Unavailable Banner' },
-  { id: 'unknown', label: 'Unknown Dish Banner' },
-  { id: 'error', label: 'Mic Error' },
+  { id: 'empty', label: 'Clear the draft' },
+  { id: 'listening', label: 'Mic listening' },
+  { id: 'thinking', label: 'Mic working' },
+  { id: 'question', label: 'A question' },
+  { id: 'unavailable', label: 'Dish is off' },
+  { id: 'unknown', label: 'Unknown dish' },
+  { id: 'error', label: 'Mic error' },
 ];
 
-export function DemoStateDrawer({
-  onClose,
-  onRunPresetUtterance,
-  onTriggerState,
-}: DemoStateDrawerProps) {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
-
+export function DemoStateDrawer({ onClose, onRunPresetUtterance, onTriggerState }: DemoStateDrawerProps) {
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={SD_MOTION.micro}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#24231F]/55 p-0 sm:items-center sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="demo-lab-title"
-      onClick={onClose}
+    <Sheet
+      titleId="demo-lab-title"
+      title="Sample orders"
+      subtitle="Each one is read as if you spoke it, and real orders reach the kitchen."
+      onClose={onClose}
+      closeLabel="Close sample orders"
+      zIndex="z-50"
     >
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: 20 }}
-        transition={SD_MOTION.card}
-        className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-[#E2DACD] bg-[#FDFBF7] p-5 text-[#24231F] shadow-2xl sm:rounded-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-[#E2DACD] pb-3">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-[#D97745]" aria-hidden="true" />
-            <div>
-              <h2 id="demo-lab-title" className="sd-heading text-base font-extrabold text-[#24231F]">
-                Sample Utterances (Demo Parser)
-              </h2>
-              <p className="text-xs text-[#5E5A50]">
-                Orders send to live Supabase &amp; Chef View
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Demo Lab"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[#E2DACD] bg-[#F5F0E7] text-[#24231F] hover:bg-[#EDE5D8]"
+      <ul className="space-y-2">
+        {DEMO_UTTERANCE_PRESETS.map((preset, idx) => (
+          <motion.li
+            key={preset.label}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ ...SD_MOTION.card, delay: 0.06 + idx * 0.04 }}
           >
-            <X className="h-5 w-5" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={() => {
+                onRunPresetUtterance(preset.transcript);
+                onClose();
+              }}
+              className="group flex w-full items-start gap-3 rounded-2xl bg-steel p-4 text-left ring-1 ring-inset ring-transparent transition-colors hover:ring-ink-3"
+            >
+              <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-paper text-ink-2 transition-colors group-hover:bg-turmeric group-hover:text-ink">
+                <Mic className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[1.1rem] leading-snug text-ink">
+                  &ldquo;{preset.transcript}&rdquo;
+                </span>
+                <span className="mt-1 block text-sm text-ink-3">{preset.label}</span>
+              </span>
+            </button>
+          </motion.li>
+        ))}
+      </ul>
+
+      <h3 className="mt-6 mb-2 font-semibold text-ink-2">Preview a screen state</h3>
+      <div className="flex flex-wrap gap-2 pb-2">
+        {STATE_BUTTONS.map((btn) => (
+          <button
+            key={btn.id}
+            type="button"
+            onClick={() => {
+              onTriggerState(btn.id);
+              onClose();
+            }}
+            className="min-h-10 rounded-full bg-paper px-4 font-medium text-ink ring-1 ring-inset ring-steel-3 hover:ring-ink-3"
+          >
+            {btn.label}
           </button>
-        </div>
-
-        <div className="mt-4 space-y-4">
-          <section>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[#5E5A50]">
-              Sample Waiter Utterances
-            </h3>
-            <div className="mt-2 space-y-2">
-              {DEMO_UTTERANCE_PRESETS.map((preset) => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() => {
-                    onRunPresetUtterance(preset.transcript);
-                    onClose();
-                  }}
-                  className="w-full rounded-2xl border border-[#E2DACD] bg-[#F5F0E7] p-3 text-left transition-colors hover:border-[#D97745] hover:bg-[#F7E8DF]"
-                >
-                  <p className="text-xs font-bold text-[#9C471E]">{preset.label}</p>
-                  <p className="mt-0.5 text-sm font-medium text-[#24231F]">
-                    &ldquo;{preset.transcript}&rdquo;
-                  </p>
-                </button>
-              ))}
-            </div>
-          </section>
-
-          <section>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[#5E5A50]">
-              Preview Local Input States
-            </h3>
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              {STATE_BUTTONS.map((btn) => (
-                <Button
-                  key={btn.id}
-                  surface="light"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    onTriggerState(btn.id);
-                    onClose();
-                  }}
-                  className="justify-center text-xs"
-                >
-                  {btn.label}
-                </Button>
-              ))}
-            </div>
-          </section>
-        </div>
-      </motion.div>
-    </motion.div>
+        ))}
+      </div>
+    </Sheet>
   );
 }
