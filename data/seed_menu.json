@@ -1,0 +1,468 @@
+[
+  {
+    "id": "masala_dosa",
+    "name": "Masala Dosa",
+    "aliases": [
+      "masala dosa",
+      "masale dosa",
+      "masala dose",
+      "masale dose",
+      "m dosa",
+      "md",
+      "masala",
+      "aloo masala dosa"
+    ],
+    "price": 90,
+    "category": "Dosa",
+    "contains": ["onion", "dairy"],
+    "valid_modifiers": [
+      "no onion",
+      "no garlic",
+      "jain",
+      "less spicy",
+      "extra crispy",
+      "less oil",
+      "extra chutney",
+      "extra sambar",
+      "no dairy"
+    ],
+    "available": true
+  },
+  {
+    "id": "plain_dosa",
+    "name": "Plain Dosa",
+    "aliases": [
+      "plain dosa",
+      "plain dose",
+      "saada dosa",
+      "sada dosa",
+      "khali dosa",
+      "khali dose",
+      "paper dosa"
+    ],
+    "price": 65,
+    "category": "Dosa",
+    "contains": ["dairy"],
+    "valid_modifiers": [
+      "extra crispy",
+      "less oil",
+      "no dairy",
+      "extra ghee",
+      "extra chutney",
+      "extra sambar"
+    ],
+    "available": true
+  },
+  {
+    "id": "set_dosa",
+    "name": "Set Dosa",
+    "aliases": [
+      "set dosa",
+      "set dose",
+      "sponge dosa",
+      "sponge dose",
+      "set"
+    ],
+    "price": 80,
+    "category": "Dosa",
+    "contains": ["dairy"],
+    "valid_modifiers": [
+      "extra sambar",
+      "extra chutney",
+      "less oil",
+      "no dairy",
+      "less spicy"
+    ],
+    "available": true
+  },
+  {
+    "id": "rava_dosa",
+    "name": "Rava Dosa",
+    "aliases": [
+      "rava dosa",
+      "rava dose",
+      "rave dosa",
+      "rave dose",
+      "suji dosa",
+      "rawa dosa"
+    ],
+    "price": 95,
+    "category": "Dosa",
+    "contains": ["onion", "nuts", "dairy"],
+    "valid_modifiers": [
+      "no onion",
+      "no nuts",
+      "no dairy",
+      "extra crispy",
+      "less spicy",
+      "extra chutney"
+    ],
+    "available": true
+  },
+  {
+    "id": "onion_uttapam",
+    "name": "Onion Uttapam",
+    "aliases": [
+      "onion uttapam",
+      "onion uthappam",
+      "uttapam",
+      "uthappam",
+      "erulli uttapam",
+      "kanda uttapam"
+    ],
+    "price": 95,
+    "category": "Dosa",
+    "contains": ["onion", "dairy"],
+    "valid_modifiers": [
+      "no onion",
+      "less spicy",
+      "no spice",
+      "less oil",
+      "no dairy",
+      "extra chutney"
+    ],
+    "available": true
+  },
+  {
+    "id": "idli",
+    "name": "Idli",
+    "aliases": [
+      "idli",
+      "idly",
+      "steamed idli",
+      "plate idli",
+      "single idli",
+      "mallige idli"
+    ],
+    "price": 50,
+    "category": "Idli & Vada",
+    "contains": [],
+    "valid_modifiers": [
+      "extra chutney",
+      "extra sambar",
+      "sambar dip",
+      "no sambar",
+      "extra ghee"
+    ],
+    "available": true
+  },
+  {
+    "id": "rava_idli",
+    "name": "Rava Idli",
+    "aliases": [
+      "rava idli",
+      "rave idli",
+      "rava idly",
+      "suji idli"
+    ],
+    "price": 70,
+    "category": "Idli & Vada",
+    "contains": ["nuts", "dairy"],
+    "valid_modifiers": [
+      "no nuts",
+      "no dairy",
+      "extra chutney",
+      "less spicy"
+    ],
+    "available": true
+  },
+  {
+    "id": "medu_vada",
+    "name": "Medu Vada",
+    "aliases": [
+      "medu vada",
+      "vada",
+      "wada",
+      "uddina vada",
+      "uddina vade",
+      "medhu vada",
+      "vade"
+    ],
+    "price": 55,
+    "category": "Idli & Vada",
+    "contains": ["onion"],
+    "valid_modifiers": [
+      "no onion",
+      "extra crispy",
+      "sambar dip",
+      "extra chutney",
+      "less spicy"
+    ],
+    "available": true
+  },
+  {
+    "id": "idli_vada",
+    "name": "Idli Vada",
+    "aliases": [
+      "idli vada",
+      "idly wada",
+      "idli vade",
+      "idli vada combo",
+      "iv"
+    ],
+    "price": 75,
+    "category": "Idli & Vada",
+    "contains": ["onion"],
+    "valid_modifiers": [
+      "no onion",
+      "sambar dip",
+      "extra chutney",
+      "extra sambar"
+    ],
+    "available": true
+  },
+  {
+    "id": "bisi_bele_bath",
+    "name": "Bisi Bele Bath",
+    "aliases": [
+      "bisi bele bath",
+      "bisibele bath",
+      "bisi bele bhath",
+      "bisibelebath",
+      "bbb",
+      "bisi bele"
+    ],
+    "price": 95,
+    "category": "Rice & Bath",
+    "contains": ["onion", "garlic", "nuts", "dairy"],
+    "valid_modifiers": [
+      "less spicy",
+      "no spice",
+      "no onion",
+      "no garlic",
+      "jain",
+      "no nuts",
+      "no dairy",
+      "extra ghee",
+      "extra boondi"
+    ],
+    "available": true
+  },
+  {
+    "id": "khara_pongal",
+    "name": "Khara Pongal",
+    "aliases": [
+      "khara pongal",
+      "ven pongal",
+      "pongal",
+      "ghee pongal",
+      "kara pongal"
+    ],
+    "price": 80,
+    "category": "Rice & Bath",
+    "contains": ["nuts", "dairy"],
+    "valid_modifiers": [
+      "no nuts",
+      "no dairy",
+      "less spicy",
+      "extra ghee",
+      "extra chutney"
+    ],
+    "available": true
+  },
+  {
+    "id": "curd_rice",
+    "name": "Curd Rice",
+    "aliases": [
+      "curd rice",
+      "mosaru anna",
+      "dahi chawal",
+      "thayir sadam",
+      "daddojanam"
+    ],
+    "price": 75,
+    "category": "Rice & Bath",
+    "contains": ["dairy", "nuts"],
+    "valid_modifiers": [
+      "no nuts",
+      "less spicy",
+      "no spice",
+      "extra curd",
+      "no pickle"
+    ],
+    "available": true
+  },
+  {
+    "id": "vangi_bath",
+    "name": "Vangi Bath",
+    "aliases": [
+      "vangi bath",
+      "vangibath",
+      "brinjal rice",
+      "baingan bhat"
+    ],
+    "price": 90,
+    "category": "Rice & Bath",
+    "contains": ["onion", "garlic", "nuts"],
+    "valid_modifiers": [
+      "no onion",
+      "no garlic",
+      "no nuts",
+      "less spicy",
+      "no spice",
+      "extra raita"
+    ],
+    "available": true
+  },
+  {
+    "id": "khara_bath",
+    "name": "Khara Bath",
+    "aliases": [
+      "khara bath",
+      "kara bath",
+      "upma",
+      "rava upma",
+      "uppittu"
+    ],
+    "price": 60,
+    "category": "Tiffin & Snacks",
+    "contains": ["onion", "nuts", "dairy"],
+    "valid_modifiers": [
+      "no onion",
+      "no nuts",
+      "no dairy",
+      "less spicy",
+      "extra chutney"
+    ],
+    "available": true
+  },
+  {
+    "id": "egg_kothu_parotta",
+    "name": "Egg Kothu Parotta",
+    "aliases": [
+      "egg kothu parotta",
+      "kothu parotta",
+      "egg kothu",
+      "kothu parota",
+      "anda parotta"
+    ],
+    "price": 140,
+    "category": "Tiffin & Snacks",
+    "contains": ["egg", "onion", "garlic", "dairy"],
+    "valid_modifiers": [
+      "less spicy",
+      "no spice",
+      "no onion",
+      "no garlic",
+      "extra egg",
+      "no egg"
+    ],
+    "available": true
+  },
+  {
+    "id": "egg_bhurji_bun",
+    "name": "Egg Bhurji Bun",
+    "aliases": [
+      "egg bhurji bun",
+      "egg bhurji",
+      "anda bhurji",
+      "bun egg bhurji",
+      "motte bhurji"
+    ],
+    "price": 110,
+    "category": "Tiffin & Snacks",
+    "contains": ["egg", "onion", "garlic", "dairy"],
+    "valid_modifiers": [
+      "no onion",
+      "no garlic",
+      "less spicy",
+      "no spice",
+      "extra butter",
+      "no dairy"
+    ],
+    "available": true
+  },
+  {
+    "id": "kesari_bath",
+    "name": "Kesari Bath",
+    "aliases": [
+      "kesari bath",
+      "kesari",
+      "rava kesari",
+      "sheera",
+      "sweet kesari"
+    ],
+    "price": 60,
+    "category": "Sweets",
+    "contains": ["nuts", "dairy"],
+    "valid_modifiers": [
+      "less sugar",
+      "no nuts",
+      "no dairy",
+      "extra ghee"
+    ],
+    "available": true
+  },
+  {
+    "id": "filter_coffee",
+    "name": "Filter Coffee",
+    "aliases": [
+      "filter coffee",
+      "coffee",
+      "kaapi",
+      "kapi",
+      "degree coffee",
+      "madras coffee",
+      "south indian coffee"
+    ],
+    "price": 40,
+    "category": "Beverages",
+    "contains": ["dairy"],
+    "valid_modifiers": [
+      "less sugar",
+      "no sugar",
+      "strong",
+      "less milk",
+      "by two",
+      "no dairy"
+    ],
+    "available": false
+  },
+  {
+    "id": "tea",
+    "name": "Tea",
+    "aliases": [
+      "tea",
+      "chai",
+      "masala tea",
+      "masala chai",
+      "chaha",
+      "ginger tea",
+      "adrak chai"
+    ],
+    "price": 35,
+    "category": "Beverages",
+    "contains": ["dairy"],
+    "valid_modifiers": [
+      "less sugar",
+      "no sugar",
+      "strong",
+      "less milk",
+      "by two",
+      "no dairy"
+    ],
+    "available": true
+  },
+  {
+    "id": "badam_milk",
+    "name": "Badam Milk",
+    "aliases": [
+      "badam milk",
+      "badam haalu",
+      "almond milk",
+      "badam doodh",
+      "hot badam milk"
+    ],
+    "price": 55,
+    "category": "Beverages",
+    "contains": ["nuts", "dairy"],
+    "valid_modifiers": [
+      "less sugar",
+      "no sugar",
+      "warm",
+      "cold",
+      "no nuts"
+    ],
+    "available": true
+  }
+]

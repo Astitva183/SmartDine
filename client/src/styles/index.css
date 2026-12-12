@@ -1,0 +1,84 @@
+@import "tailwindcss";
+@import "../design-system/tokens.css";
+
+@layer base {
+  body {
+    font-family: var(--sd-font-body);
+    background-color: var(--sd-cream);
+    color: var(--sd-charcoal);
+    -webkit-tap-highlight-color: transparent;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--sd-font-heading);
+  }
+}
+
+.sd-light-theme {
+  font-family: var(--sd-font-body);
+  background-color: var(--sd-cream);
+  color: var(--sd-charcoal);
+}
+
+.sd-chef-theme {
+  font-family: var(--sd-font-body);
+  background-color: var(--sd-charcoal);
+  color: var(--sd-cream);
+}
+
+.sd-heading {
+  font-family: var(--sd-font-heading);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ping,
+  .animate-pulse,
+  .animate-spin {
+    animation: none !important;
+  }
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #sd-print-modal-root,
+  #sd-print-modal-root > div {
+    position: static !important;
+    transform: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+  }
+  #sd-print-ticket,
+  #sd-print-ticket * {
+    visibility: visible;
+    color: #000000 !important;
+  }
+  #sd-print-ticket {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    max-width: 80mm;
+    max-height: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+}

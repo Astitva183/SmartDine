@@ -1,0 +1,402 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import {
+  CreateTicketPayloadSchema,
+  ParseResponseSchema,
+  UpdateTicketPayloadSchema,
+  isProtectedModifier,
+  type MenuItem,
+} from '../shared/src/index.ts';
+import { runServerDemoParse } from '../server/src/llm/demoParser.ts';
+import {
+  parseOrderTranscript,
+  validateAndSanitizeParseResponse,
+} from '../server/src/llm/parseService.ts';
+import {
+  buildMenuKeyterms,
+  normalizeLanguageCode,
+  transcribeWithSarvam,
+} from '../server/src/stt/sarvamService.ts';
+import type { ServerEnv } from '../server/src/env.ts';
+import { SarvamSpeechProvider } from '../client/src/speech/sarvamSpeech.ts';
+
+const seedMenu = JSON.parse(
+  fs.readFileSync(path.resolve('data/seed_menu.json'), 'utf-8')
+) as MenuItem[];
+
+const baseEnv: ServerEnv = {
+  demoMode: false,
+  port: 3001,
+  sttProvider: 'sarvam',
+  sttApiKey: '',
+  sarvamSttModel: 'saaras:v4',
+  llmProvider: 'gemini',
+  llmModel: 'gemini-3.5-flash-lite',
+  geminiApiKey: '',
+  supabaseUrl: '',
+  supabaseServiceRoleKey: '',
+};
+
+test('Shared schemas & protected modifier helpers enforce invariants', () => {
+  assert.equal(isProtectedModifier('No Onion'), true);
+  assert.equal(isProtectedModifier('no garlic'), true);
+  assert.equal(isProtectedModifier('Jain'), true);
+  assert.equal(isProtectedModifier('nut allergy'), true);
+  assert.equal(isProtectedModifier('extra crispy'), false);
+
+  const validCreate = CreateTicketPayloadSchema.safeParse({
+    table_number: 4,
+    waiter_name: 'Karthik',
+    raw_transcript: 'One masala dosa',
+    items: [{ menu_item_id: 'masala_dosa', quantity: 1, modifiers: ['no onion'] }],
+  });
+  assert.equal(validCreate.success, true);
+
+  const invalidCreate = CreateTicketPayloadSchema.safeParse({
+    table_number: 0,
+    waiter_name: '',
+    raw_transcript: 'x',
+    items: [],
+  });
+  assert.equal(invalidCreate.success, false);
+
+  const validUpdate = UpdateTicketPayloadSchema.safeParse({
+    already_started_confirmed: true,
+    items: [
+      {
+        id: '00000000-0000-4000-8000-000000000001',
+        menu_item_id: 'masala_dosa',
+        quantity: 2,
+        modifiers: ['extra crispy'],
+        item_status: 'preparing',
+        is_changed: true,
+        change_note: 'Started item · Qty 2',
+      },
+    ],
+  });
+  assert.equal(validUpdate.success, true);
+
+  const badAsk = ParseResponseSchema.safeParse({
+    operations: [{ op: 'ask_question', question: 'Which dosa?', options: ['Only One'] }],
+    unavailable: [],
+    unknown: [],
+  });
+  assert.equal(badAsk.success, false, 'ask_question requires 2..4 options');
+});
+
+test('validateAndSanitizeParseResponse blocks invented/unavailable dishes and preserves protected modifiers', () => {
+  const menuWithUnavailableCoffee = seedMenu.map((m) =>
+    m.id === 'filter_coffee' ? { ...m, available: false } : m
+  );
+
+  const dirtyLlmOutput = {
+    operations: [
+      { op: 'add_item' as const, menu_item_id: 'paneer_pizza', quantity: 1, modifiers: [] },
+      { op: 'add_item' as const, menu_item_id: 'filter_coffee', quantity: 2, modifiers: [] },
+      {
+        op: 'add_item' as const,
+        menu_item_id: 'masala_dosa',
+        quantity: 1,
+        modifiers: ['EXTRA CRISPY', 'no onion', 'without chutney'],
+      },
+      { op: 'add_modifier' as const, target: 'line-1', modifier: 'LESS SPICY' },
+      { op: 'add_modifier' as const, target: 'missing-line', modifier: 'less spicy' },
+    ],
+    unavailable: [],
+    unknown: [],
+  };
+
+  const sanitized = validateAndSanitizeParseResponse(
+    dirtyLlmOutput,
+    menuWithUnavailableCoffee,
+    [
+      {
+        line_id: 'line-1',
+        menu_item_id: 'bisi_bele_bath',
+        quantity: 1,
+        modifiers: [],
+        item_status: 'new',
+      },
+    ],
+    'one paneer pizza, two filter coffee instead?'
+  );
+
+  assert.ok(sanitized.unknown.includes('paneer pizza'), 'snake_case unknown normalized cleanly');
+  assert.equal(
+    sanitized.unavailable.some((u) => u.requested === 'Filter Coffee' && u.alternatives_requested === true),
+    true
+  );
+
+  const addMasala = sanitized.operations.find(
+    (op) => op.op === 'add_item' && op.menu_item_id === 'masala_dosa'
+  );
+  assert.ok(addMasala && addMasala.op === 'add_item');
+  assert.deepEqual(addMasala.modifiers, ['extra crispy', 'no onion']);
+  assert.equal(sanitized.unsupported_modifiers?.length, 1);
+  assert.equal(sanitized.unsupported_modifiers?.[0].modifier, 'without chutney');
+
+  const addMod = sanitized.operations.find((op) => op.op === 'add_modifier');
+  assert.ok(addMod && addMod.op === 'add_modifier');
+  assert.equal(addMod.modifier, 'less spicy', 'valid modifier casing normalized');
+});
+
+test('runServerDemoParse resolves self-corrections, splits quantities, and handles ambiguities', () => {
+  const split = runServerDemoParse('Two masala dosa, one no onion', seedMenu, []);
+  const adds = split.operations.filter((o) => o.op === 'add_item');
+  assert.equal(adds.length, 2);
+
+  const selfCorr = runServerDemoParse('Ek plain dosa, no wait, two plain dosa', seedMenu, []);
+  assert.equal(selfCorr.operations.length, 1);
+  assert.deepEqual(selfCorr.operations[0], {
+    op: 'add_item',
+    menu_item_id: 'plain_dosa',
+    quantity: 2,
+    modifiers: [],
+  });
+
+  const ambiguous = runServerDemoParse('Two dosa, one no onion', seedMenu, []);
+  assert.equal(ambiguous.operations[0]?.op, 'ask_question');
+});
+
+test('Sarvam STT server helpers validate config, buffer limits, keyterms, and language hints', async () => {
+  assert.equal(normalizeLanguageCode('kn-IN'), 'kn-IN');
+  assert.equal(normalizeLanguageCode('fr-FR'), 'unknown');
+  assert.equal(buildMenuKeyterms(seedMenu).length, 20);
+
+  await assert.rejects(
+    () =>
+      transcribeWithSarvam(baseEnv, {
+        buffer: Buffer.alloc(500),
+        mimetype: 'audio/webm',
+        originalname: 'test.webm',
+      }),
+    (err: unknown) => err instanceof Error && /MISSING_KEY|not configured/i.test(err.message)
+  );
+
+  await assert.rejects(
+    () =>
+      transcribeWithSarvam(
+        { ...baseEnv, sttApiKey: 'dummy-test-token' },
+        {
+          buffer: Buffer.alloc(10),
+          mimetype: 'audio/webm',
+          originalname: 'empty.webm',
+        }
+      ),
+    (err: unknown) => err instanceof Error && /empty or too short/i.test(err.message)
+  );
+});
+
+test('SarvamSpeechProvider maps browser mic errors cleanly, handles non-JSON 502, and prevents upload after destroy()', async () => {
+  const origWindow = globalThis.window;
+  const origNavigator = globalThis.navigator;
+  const origMediaRecorder = globalThis.MediaRecorder;
+  const origFetch = globalThis.fetch;
+
+  const installEnv = (overrides: {
+    isSecureContext?: boolean;
+    devices?: Array<{ kind: string }>;
+    getUserMedia?: () => Promise<unknown>;
+    mediaRecorderCtor?: unknown;
+    fetchImpl?: typeof globalThis.fetch;
+  }) => {
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        isSecureContext: overrides.isSecureContext ?? true,
+        location: { origin: 'http://localhost:5173' },
+        setInterval,
+        clearInterval,
+        setTimeout,
+        clearTimeout,
+      },
+    });
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        mediaDevices: {
+          enumerateDevices: async () => overrides.devices ?? [{ kind: 'audioinput' }],
+          getUserMedia: overrides.getUserMedia ?? (async () => ({ getTracks: () => [], getAudioTracks: () => [] })),
+        },
+      },
+    });
+    Object.defineProperty(globalThis, 'MediaRecorder', {
+      configurable: true,
+      value: overrides.mediaRecorderCtor ?? class MockRecorder {
+        static isTypeSupported() { return true; }
+        state = 'inactive';
+        mimeType = 'audio/webm';
+        start() { this.state = 'recording'; }
+        stop() { this.state = 'inactive'; this.onstop?.(); }
+        onstop?: () => void;
+        ondataavailable?: (e: unknown) => void;
+        onerror?: (e: unknown) => void;
+      },
+    });
+    if (overrides.fetchImpl) {
+      globalThis.fetch = overrides.fetchImpl;
+    }
+  };
+
+  try {
+    // 1. Insecure context -> SecurityError
+    installEnv({ isSecureContext: false });
+    let provider = new SarvamSpeechProvider();
+    let capturedErr: { code: string } | null = null;
+    provider.onError((e) => { capturedErr = e; });
+    await provider.startListening('unknown');
+    assert.equal(capturedErr?.code, 'MIC_SECURITY_ERROR');
+
+    // 2. No audio input devices -> MIC_NOT_FOUND
+    installEnv({ devices: [] });
+    provider = new SarvamSpeechProvider();
+    capturedErr = null;
+    provider.onError((e) => { capturedErr = e; });
+    await provider.startListening('unknown');
+    assert.equal(capturedErr?.code, 'MIC_NOT_FOUND');
+
+    // 3. Permission denied -> MIC_PERMISSION_DENIED
+    installEnv({
+      getUserMedia: async () => {
+        const err = new Error('Permission denied');
+        err.name = 'NotAllowedError';
+        throw err;
+      },
+    });
+    provider = new SarvamSpeechProvider();
+    capturedErr = null;
+    provider.onError((e) => { capturedErr = e; });
+    await provider.startListening('unknown');
+    assert.equal(capturedErr?.code, 'MIC_PERMISSION_DENIED');
+
+    // 4. Non-JSON 502 response on uploadAudio + destroy() detaching onstop
+    let uploadCalls = 0;
+    const stopHooks: Array<() => void> = [];
+    installEnv({
+      getUserMedia: async () => ({
+        getTracks: () => [{ stop() {}, onended: null }],
+        getAudioTracks: () => [{ stop() {}, onended: null }],
+      }),
+      mediaRecorderCtor: class MockRec {
+        static isTypeSupported() { return true; }
+        state = 'inactive';
+        mimeType = 'audio/webm';
+        ondataavailable?: (e: { data: Blob }) => void;
+        onstop?: () => void;
+        onerror?: () => void;
+        start() {
+          this.state = 'recording';
+          this.ondataavailable?.({ data: new Blob([new Uint8Array(1024)], { type: 'audio/webm' }) });
+        }
+        stop() {
+          this.state = 'inactive';
+          stopHooks.push(() => this.onstop?.());
+        }
+      },
+      fetchImpl: (async () => {
+        uploadCalls += 1;
+        return new Response('<html>502 Bad Gateway</html>', { status: 502 });
+      }) as typeof globalThis.fetch,
+    });
+
+    provider = new SarvamSpeechProvider();
+    await provider.startListening('en-IN');
+    provider.destroy();
+    for (const fn of stopHooks) fn();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(uploadCalls, 0, 'destroy() must detach recorder handlers and prevent ghost /api/stt uploads');
+  } finally {
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: origWindow });
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: origNavigator });
+    Object.defineProperty(globalThis, 'MediaRecorder', { configurable: true, value: origMediaRecorder });
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('parseOrderTranscript retries once on transient HTTP 503 and malformed JSON responses', async () => {
+  const origFetch = globalThis.fetch;
+  let attempts = 0;
+
+  globalThis.fetch = (async () => {
+    attempts += 1;
+    if (attempts === 1) {
+      return new Response(
+        JSON.stringify({ error: { code: 503, message: 'High demand' } }),
+        { status: 503 }
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    operations: [
+                      { op: 'add_item', menu_item_id: 'idli', quantity: 2, modifiers: [] },
+                    ],
+                    unavailable: [],
+                    unknown: [],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+      { status: 200 }
+    );
+  }) as typeof globalThis.fetch;
+
+  try {
+    const res = await parseOrderTranscript(
+      { ...baseEnv, geminiApiKey: 'test-key-only' },
+      { transcript: 'Two idli', tableNumber: 1, currentOrder: [], menu: seedMenu }
+    );
+    assert.equal(attempts, 2, 'Should retry transient 503 once and succeed');
+    assert.equal(res.operations.length, 1);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('Security scan: frontend source & compiled bundle contain no secret env keys or service-role usage', () => {
+  const clientFiles: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(ts|tsx)$/.test(entry.name)) clientFiles.push(full);
+    }
+  };
+  walk(path.resolve('client/src'));
+
+  for (const file of clientFiles) {
+    const src = fs
+      .readFileSync(file, 'utf-8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '');
+    // Match executable code (import.meta.env.* or process.env.*) referencing secret server keys
+    assert.equal(
+      /(?:import\.meta\.env|process\.env)\.(?:SUPABASE_SERVICE_ROLE_KEY|GEMINI_API_KEY|STT_API_KEY|LLM_API_KEY)/.test(src),
+      false,
+      `Secret env accessed in ${file}`
+    );
+  }
+
+  const distAssetsDir = path.resolve('client/dist/assets');
+  if (fs.existsSync(distAssetsDir)) {
+    for (const file of fs.readdirSync(distAssetsDir)) {
+      if (!file.endsWith('.js')) continue;
+      const js = fs.readFileSync(path.join(distAssetsDir, file), 'utf-8');
+      assert.equal(
+        /SUPABASE_SERVICE_ROLE_KEY|GEMINI_API_KEY|STT_API_KEY|LLM_API_KEY/.test(js),
+        false,
+        `Secret env identifier leaked into built bundle ${file}`
+      );
+    }
+  }
+});

@@ -1,0 +1,201 @@
+[
+  {
+    "id": "spec_ex_1",
+    "description": "Spec example 1: Quantity-aware modifier splitting + beverage modifier",
+    "languages": ["en"],
+    "transcript": "Table six, two masala dosa, one no onion, uh, one filter coffee less sugar",
+    "current_order": [],
+    "menu_overrides": {
+      "filter_coffee": { "available": true }
+    },
+    "expected_output": {
+      "operations": [
+        { "op": "add_item", "menu_item_id": "masala_dosa", "quantity": 1, "modifiers": [] },
+        { "op": "add_item", "menu_item_id": "masala_dosa", "quantity": 1, "modifiers": ["no onion"] },
+        { "op": "add_item", "menu_item_id": "filter_coffee", "quantity": 1, "modifiers": ["less sugar"] }
+      ],
+      "unavailable": [],
+      "unknown": []
+    }
+  },
+  {
+    "id": "spec_ex_2",
+    "description": "Spec example 2: Hindi/Kannada/English code-mixed self-correction + spice modifier",
+    "languages": ["hi", "kn", "en"],
+    "transcript": "Ek plain dosa, no wait, two plain dosa, ondu bisibele bath, spicy kam",
+    "current_order": [],
+    "expected_output": {
+      "operations": [
+        { "op": "add_item", "menu_item_id": "plain_dosa", "quantity": 2, "modifiers": [] },
+        { "op": "add_item", "menu_item_id": "bisi_bele_bath", "quantity": 1, "modifiers": ["less spicy"] }
+      ],
+      "unavailable": [],
+      "unknown": []
+    }
+  },
+  {
+    "id": "spec_ex_3",
+    "description": "Spec example 3: Ambiguous dish triggers ask_question without guessing",
+    "languages": ["en"],
+    "transcript": "Two dosa, one no onion",
+    "current_order": [],
+    "expected_output": {
+      "operations": [
+        {
+          "op": "ask_question",
+          "question": "Which dosa: Masala, Plain, Set, or Rava?",
+          "options": ["Masala Dosa", "Plain Dosa", "Set Dosa", "Rava Dosa"]
+        }
+      ],
+      "unavailable": [],
+      "unknown": []
+    }
+  },
+  {
+    "id": "spec_ex_4",
+    "description": "Spec example 4: Unavailable item returns unavailable list with same-category alternatives",
+    "languages": ["en"],
+    "transcript": "Three filter coffee",
+    "current_order": [],
+    "menu_overrides": {
+      "filter_coffee": { "available": false }
+    },
+    "expected_output": {
+      "operations": [],
+      "unavailable": [
+        {
+          "requested": "Filter Coffee",
+          "alternatives": ["Tea", "Badam Milk"]
+        }
+      ],
+      "unknown": []
+    }
+  },
+  {
+    "id": "spec_ex_5",
+    "description": "Spec example 5: Editing a sent ticket to remove one item and add another",
+    "languages": ["en"],
+    "transcript": "Remove the plain dosa and add one idli",
+    "current_order": [
+      { "line_id": "line_1", "menu_item_id": "plain_dosa", "quantity": 1, "modifiers": [] }
+    ],
+    "expected_output": {
+      "operations": [
+        { "op": "remove_item", "target": "line_1" },
+        { "op": "add_item", "menu_item_id": "idli", "quantity": 1, "modifiers": [] }
+      ],
+      "unavailable": [],
+      "unknown": []
+    }
+  },
+  {
+    "id": "spec_ex_6",
+    "description": "Spec example 6: Modifying an existing item replaces less spicy with no spice",
+    "languages": ["en"],
+    "transcript": "Bisibele bath, no spice at all",
+    "current_order": [
+      { "line_id": "line_2", "menu_item_id": "bisi_bele_bath", "quantity": 1, "modifiers": ["less spicy"] }
+    ],
+    "expected_output": {
+      "operations": [
+        { "op": "remove_modifier", "target": "line_2", "modifier": "less spicy" },
+        { "op": "add_modifier", "target": "line_2", "modifier": "no spice" }
+      ],
+      "unavailable": [],
+      "unknown": []
+    }
+  },
+  {
+    "id": "kn_hi_en_ex_7",
+    "description": "Kannada + Hindi code-mixing with abbreviation BBB and protected Jain/no garlic modifiers",
+    "languages": ["kn", "hi", "en"],
+    "transcript": "Ondu BBB jain madri, bina pyaz lehsun, aur do tea bina cheeni",
+    "current_order": [],
+    "expected_output": {
+      "operations": [
+        { "op": "add_item", "menu_item_id": "bisi_bele_bath", "quantity": 1, "modifiers": ["jain", "no onion", "no garlic"] },
+        { "op": "add_item", "menu_item_id": "tea", "quantity": 2, "modifiers": ["no sugar"] }
+      ],
+      "unavailable": [],
+      "unknown": []
+    }
+  },
+  {
+    "id": "kn_hi_en_ex_8",
+    "description": "Kannada fillers and self-correction on item and quantity",
+    "languages": ["kn", "en"],
+    "transcript": "Eradu set dosa, alla alla, mooru set dosa beku, extra crispy plain dosa ondu",
+    "current_order": [],
+    "expected_output": {
+      "operations": [
+        { "op": "add_item", "menu_item_id": "set_dosa", "quantity": 3, "modifiers": [] },
+        { "op": "add_item", "menu_item_id": "plain_dosa", "quantity": 1, "modifiers": ["extra crispy"] }
+      ],
+      "unavailable": [],
+      "unknown": []
+    }
+  },
+  {
+    "id": "kn_hi_en_ex_9",
+    "description": "Unknown dish combined with valid menu items and protected nut allergy instruction",
+    "languages": ["hi", "en"],
+    "transcript": "Ek rava idli without cashew nuts, aur ek pizza dena",
+    "current_order": [],
+    "expected_output": {
+      "operations": [
+        { "op": "add_item", "menu_item_id": "rava_idli", "quantity": 1, "modifiers": ["no nuts"] }
+      ],
+      "unavailable": [],
+      "unknown": ["pizza"]
+    }
+  },
+  {
+    "id": "kn_hi_en_ex_10",
+    "description": "Kannada dialect aliases (uddina vade, mosaru anna, erulli beda)",
+    "languages": ["kn", "en"],
+    "transcript": "Eradu uddina vade erulli beda, ondu mosaru anna no nuts",
+    "current_order": [],
+    "expected_output": {
+      "operations": [
+        { "op": "add_item", "menu_item_id": "medu_vada", "quantity": 2, "modifiers": ["no onion"] },
+        { "op": "add_item", "menu_item_id": "curd_rice", "quantity": 1, "modifiers": ["no nuts"] }
+      ],
+      "unavailable": [],
+      "unknown": []
+    }
+  },
+  {
+    "id": "kn_hi_en_ex_11",
+    "description": "Post-send quantity update in Hindi/English",
+    "languages": ["hi", "en"],
+    "transcript": "Plain dosa do nahi teen kar do",
+    "current_order": [
+      { "line_id": "line_1", "menu_item_id": "plain_dosa", "quantity": 2, "modifiers": [] }
+    ],
+    "expected_output": {
+      "operations": [
+        { "op": "update_quantity", "target": "line_1", "quantity": 3 }
+      ],
+      "unavailable": [],
+      "unknown": []
+    }
+  },
+  {
+    "id": "kn_hi_en_ex_12",
+    "description": "Ambiguous modifier attachment across two dishes prompts short clarification",
+    "languages": ["hi", "en"],
+    "transcript": "Ek masala dosa, ek rava dosa, ek mein no onion",
+    "current_order": [],
+    "expected_output": {
+      "operations": [
+        {
+          "op": "ask_question",
+          "question": "Which dosa should have no onion?",
+          "options": ["Masala Dosa", "Rava Dosa", "Both"]
+        }
+      ],
+      "unavailable": [],
+      "unknown": []
+    }
+  }
+]

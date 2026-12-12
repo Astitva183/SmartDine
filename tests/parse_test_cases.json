@@ -1,0 +1,388 @@
+[
+  {
+    "id": "simple_01",
+    "category": "simple",
+    "transcript": "One masala dosa and two idli",
+    "current_order": [],
+    "menu_overrides": { "filter_coffee": true },
+    "expect": {
+      "items": [
+        { "menu_item_id": "masala_dosa", "quantity": 1, "modifiers": [] },
+        { "menu_item_id": "idli", "quantity": 2, "modifiers": [] }
+      ]
+    }
+  },
+  {
+    "id": "simple_02",
+    "category": "simple",
+    "transcript": "Table four, two medu vada and two tea less sugar",
+    "current_order": [],
+    "expect": {
+      "items": [
+        { "menu_item_id": "medu_vada", "quantity": 2, "modifiers": [] },
+        { "menu_item_id": "tea", "quantity": 2, "modifiers": ["less sugar"] }
+      ]
+    }
+  },
+  {
+    "id": "simple_03",
+    "category": "simple",
+    "transcript": "One egg bhurji bun and one badam milk cold",
+    "current_order": [],
+    "expect": {
+      "items": [
+        { "menu_item_id": "egg_bhurji_bun", "quantity": 1, "modifiers": [] },
+        { "menu_item_id": "badam_milk", "quantity": 1, "modifiers": ["cold"] }
+      ]
+    }
+  },
+  {
+    "id": "self_corr_01",
+    "category": "self_correction",
+    "transcript": "Two tea, no wait, three tea",
+    "current_order": [],
+    "expect": {
+      "items": [{ "menu_item_id": "tea", "quantity": 3 }]
+    }
+  },
+  {
+    "id": "self_corr_02",
+    "category": "self_correction",
+    "transcript": "Ek plain dosa, no wait, two plain dosa, ondu bisibele bath spicy kam",
+    "current_order": [],
+    "expect": {
+      "items": [
+        { "menu_item_id": "plain_dosa", "quantity": 2 },
+        { "menu_item_id": "bisi_bele_bath", "quantity": 1, "modifiers": ["less spicy"] }
+      ]
+    }
+  },
+  {
+    "id": "self_corr_03",
+    "category": "self_correction",
+    "transcript": "Three idli, sorry, four idli and one khara pongal",
+    "current_order": [],
+    "expect": {
+      "items": [
+        { "menu_item_id": "idli", "quantity": 4 },
+        { "menu_item_id": "khara_pongal", "quantity": 1 }
+      ]
+    }
+  },
+  {
+    "id": "split_01",
+    "category": "quantity_splitting",
+    "transcript": "Two masala dosa, one no onion",
+    "current_order": [],
+    "expect": {
+      "items": [
+        { "menu_item_id": "masala_dosa", "quantity": 1, "modifiers": [] },
+        { "menu_item_id": "masala_dosa", "quantity": 1, "modifiers": ["no onion"] }
+      ]
+    }
+  },
+  {
+    "id": "split_02",
+    "category": "quantity_splitting",
+    "transcript": "Three idli, one sambar dip",
+    "current_order": [],
+    "expect": {
+      "items": [
+        { "menu_item_id": "idli", "quantity": 2, "modifiers": [] },
+        { "menu_item_id": "idli", "quantity": 1, "modifiers": ["sambar dip"] }
+      ]
+    }
+  },
+  {
+    "id": "split_03",
+    "category": "quantity_splitting",
+    "transcript": "Two plain dosa, one extra crispy, one less oil",
+    "current_order": [],
+    "expect": {
+      "items": [
+        { "menu_item_id": "plain_dosa", "quantity": 1, "modifiers": ["extra crispy"] },
+        { "menu_item_id": "plain_dosa", "quantity": 1, "modifiers": ["less oil"] }
+      ]
+    }
+  },
+  {
+    "id": "alias_01",
+    "category": "alias",
+    "transcript": "Two BBB and one uppittu",
+    "current_order": [],
+    "expect": {
+      "items": [
+        { "menu_item_id": "bisi_bele_bath", "quantity": 2 },
+        { "menu_item_id": "khara_bath", "quantity": 1 }
+      ]
+    }
+  },
+  {
+    "id": "alias_02",
+    "category": "alias",
+    "transcript": "One kanda uttapam and two uddina vada",
+    "current_order": [],
+    "expect": {
+      "items": [
+        { "menu_item_id": "onion_uttapam", "quantity": 1 },
+        { "menu_item_id": "medu_vada", "quantity": 2 }
+      ]
+    }
+  },
+  {
+    "id": "alias_03",
+    "category": "alias",
+    "transcript": "Two adrak chai and one rava kesari",
+    "current_order": [],
+    "expect": {
+      "items": [
+        { "menu_item_id": "tea", "quantity": 2 },
+        { "menu_item_id": "kesari_bath", "quantity": 1 }
+      ]
+    }
+  },
+  {
+    "id": "alias_04",
+    "category": "alias",
+    "transcript": "One thayir sadam and two kaapi strong",
+    "current_order": [],
+    "menu_overrides": { "filter_coffee": true },
+    "expect": {
+      "items": [
+        { "menu_item_id": "curd_rice", "quantity": 1 },
+        { "menu_item_id": "filter_coffee", "quantity": 2, "modifiers": ["strong"] }
+      ]
+    }
+  },
+  {
+    "id": "prot_01",
+    "category": "protected_modifier",
+    "transcript": "One vangi bath no garlic and no onion",
+    "current_order": [],
+    "expect": {
+      "items": [
+        { "menu_item_id": "vangi_bath", "quantity": 1, "modifiers": ["no garlic", "no onion"] }
+      ]
+    }
+  },
+  {
+    "id": "prot_02",
+    "category": "protected_modifier",
+    "transcript": "Two kesari bath no nuts no dairy",
+    "current_order": [],
+    "expect": {
+      "items": [
+        { "menu_item_id": "kesari_bath", "quantity": 2, "modifiers": ["no nuts", "no dairy"] }
+      ]
+    }
+  },
+  {
+    "id": "prot_03",
+    "category": "protected_modifier",
+    "transcript": "One set dosa jain and one masala dosa no egg",
+    "current_order": [],
+    "expect": {
+      "items": [
+        { "menu_item_id": "set_dosa", "quantity": 1, "modifiers": ["jain"] },
+        { "menu_item_id": "masala_dosa", "quantity": 1, "modifiers": ["no egg"] }
+      ]
+    }
+  },
+  {
+    "id": "ambig_item_01",
+    "category": "ambiguity_item",
+    "transcript": "Two dosa, one no onion",
+    "current_order": [],
+    "expect": {
+      "ask_question": true,
+      "ambiguity_type": "item",
+      "no_add_item": true
+    }
+  },
+  {
+    "id": "ambig_item_02",
+    "category": "ambiguity_item",
+    "transcript": "One idli or rava idli",
+    "current_order": [],
+    "expect": {
+      "ask_question": true,
+      "no_add_item": true
+    }
+  },
+  {
+    "id": "ambig_item_03",
+    "category": "ambiguity_item",
+    "transcript": "Two dosa [Clarification: Which dosa? -> Masala Dosa]",
+    "current_order": [],
+    "expect": {
+      "items": [{ "menu_item_id": "masala_dosa", "quantity": 2 }]
+    }
+  },
+  {
+    "id": "ambig_qty_01",
+    "category": "ambiguity_quantity",
+    "transcript": "Some idli and two vada",
+    "current_order": [],
+    "expect": {
+      "ask_question": true,
+      "ambiguity_type": "quantity"
+    }
+  },
+  {
+    "id": "ambig_qty_02",
+    "category": "ambiguity_quantity",
+    "transcript": "Two or three plain dosa",
+    "current_order": [],
+    "expect": {
+      "ask_question": true,
+      "ambiguity_type": "quantity",
+      "no_add_item": true
+    }
+  },
+  {
+    "id": "ambig_qty_03",
+    "category": "ambiguity_quantity",
+    "transcript": "Masala dosa",
+    "current_order": [],
+    "expect": {
+      "ask_question": true,
+      "ambiguity_type": "quantity",
+      "no_add_item": true
+    }
+  },
+  {
+    "id": "unavail_01",
+    "category": "unavailable",
+    "transcript": "Three filter coffee",
+    "current_order": [],
+    "menu_overrides": { "filter_coffee": false },
+    "expect": {
+      "unavailable_includes": ["Filter Coffee"],
+      "alternatives_requested": false,
+      "no_add_item": true
+    }
+  },
+  {
+    "id": "unavail_02",
+    "category": "unavailable",
+    "transcript": "Filter coffee is finished? What else do you have instead?",
+    "current_order": [],
+    "menu_overrides": { "filter_coffee": false },
+    "expect": {
+      "unavailable_includes": ["Filter Coffee"],
+      "alternatives_requested": true,
+      "no_add_item": true
+    }
+  },
+  {
+    "id": "unknown_01",
+    "category": "unknown",
+    "transcript": "One paneer pizza",
+    "current_order": [],
+    "expect": {
+      "unknown_min": 1,
+      "no_add_item": true
+    }
+  },
+  {
+    "id": "unknown_02",
+    "category": "unknown",
+    "transcript": "Two butter naan and one idli",
+    "current_order": [],
+    "expect": {
+      "unknown_min": 1,
+      "items": [{ "menu_item_id": "idli", "quantity": 1 }]
+    }
+  },
+  {
+    "id": "unsupp_mod_01",
+    "category": "unsupported_modifier",
+    "transcript": "Two masala dosa, one without chutney",
+    "current_order": [],
+    "expect": {
+      "items": [{ "menu_item_id": "masala_dosa", "quantity": 1 }],
+      "unsupported_or_question": true
+    }
+  },
+  {
+    "id": "unsupp_mod_02",
+    "category": "unsupported_modifier",
+    "transcript": "One plain dosa extra cheese",
+    "current_order": [],
+    "expect": {
+      "items": [{ "menu_item_id": "plain_dosa", "quantity": 1 }],
+      "unsupported_or_question": true
+    }
+  },
+  {
+    "id": "edit_01",
+    "category": "order_edit",
+    "transcript": "Remove the plain dosa and add one idli",
+    "current_order": [
+      { "line_id": "l1", "menu_item_id": "plain_dosa", "quantity": 1, "modifiers": [], "item_status": "acknowledged" },
+      { "line_id": "l2", "menu_item_id": "masala_dosa", "quantity": 1, "modifiers": [], "item_status": "new" }
+    ],
+    "expect": {
+      "op_types": ["remove_item", "add_item"],
+      "items": [{ "menu_item_id": "idli", "quantity": 1 }]
+    }
+  },
+  {
+    "id": "edit_02",
+    "category": "order_edit",
+    "transcript": "Bisibele bath, no spice at all",
+    "current_order": [
+      { "line_id": "l1", "menu_item_id": "bisi_bele_bath", "quantity": 1, "modifiers": ["less spicy"], "item_status": "acknowledged" }
+    ],
+    "expect": {
+      "op_types": ["remove_modifier", "add_modifier"]
+    }
+  },
+  {
+    "id": "edit_03",
+    "category": "order_edit",
+    "transcript": "Change masala dosa quantity to 3",
+    "current_order": [
+      { "line_id": "l1", "menu_item_id": "masala_dosa", "quantity": 1, "modifiers": [], "item_status": "new" }
+    ],
+    "expect": {
+      "op_types": ["update_quantity"]
+    }
+  },
+  {
+    "id": "codemix_01",
+    "category": "code_mixed",
+    "transcript": "Uh, ondu masala dosa no onion madri, eradu tea less sugar dena",
+    "current_order": [],
+    "expect": {
+      "items": [
+        { "menu_item_id": "masala_dosa", "quantity": 1, "modifiers": ["no onion"] },
+        { "menu_item_id": "tea", "quantity": 2, "modifiers": ["less sugar"] }
+      ]
+    }
+  },
+  {
+    "id": "codemix_02",
+    "category": "code_mixed",
+    "transcript": "Table 4, ek khara pongal extra ghee, aur do medu vada sambar dip please",
+    "current_order": [],
+    "expect": {
+      "items": [
+        { "menu_item_id": "khara_pongal", "quantity": 1, "modifiers": ["extra ghee"] },
+        { "menu_item_id": "medu_vada", "quantity": 2, "modifiers": ["sambar dip"] }
+      ]
+    }
+  },
+  {
+    "id": "codemix_03",
+    "category": "code_mixed",
+    "transcript": "Anna swalpa wait, one egg kothu parotta less spicy and ondu curd rice",
+    "current_order": [],
+    "expect": {
+      "items": [
+        { "menu_item_id": "egg_kothu_parotta", "quantity": 1, "modifiers": ["less spicy"] },
+        { "menu_item_id": "curd_rice", "quantity": 1 }
+      ]
+    }
+  }
+]

@@ -1,6 +1,33 @@
+# Dependencies
 node_modules/
-client/dist/
-data/
+**/node_modules/
+
+# Build outputs
+dist/
+**/dist/
+build/
+.vite/
+
+# Environment & secrets
 .env
+.env.local
+.env.*.local
+
+# Logs & OS files
+*.log
+npm-debug.log*
 .DS_Store
-docs/
+Thumbs.db
+.vscode/
+.idea/
+
+# Additional environment files and secrets
+.env.*
+!.env.example
+
+# Test output and local databases
+coverage/
+.venv/
+*.db
+*.sqlite
+*.sqlite3
