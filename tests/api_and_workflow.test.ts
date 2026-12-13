@@ -172,11 +172,20 @@ function createTestServer(demoMode = true) {
     sttProvider: 'sarvam',
     sttApiKey: '',
     sarvamSttModel: 'saaras:v4',
+    ttsProvider: 'sarvam',
+    sarvamTtsModel: 'bulbul:v3',
+    sarvamTtsSpeaker: '',
+    sarvamTtsPace: 1,
+    googlePlacesApiKey: '',
+    googlePlaceId: '',
     llmProvider: 'gemini',
     llmModel: 'gemini-3.5-flash-lite',
     geminiApiKey: '',
     supabaseUrl: '',
     supabaseServiceRoleKey: '',
+    staffApiKey: '',
+    requireTableToken: false,
+    publicAppUrl: 'http://localhost:5173',
   };
 
   const app = express();

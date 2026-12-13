@@ -99,7 +99,7 @@ function attachAbortSignal(
   };
 }
 
-async function requestJson<T>(
+export async function requestJson<T>(
   url: string,
   options: RequestInit & { timeoutMs?: number; timeoutMessage?: string } = {}
 ): Promise<T> {

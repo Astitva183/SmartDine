@@ -86,7 +86,7 @@ export class MenuRepository {
 
     const { data, error } = await this.supabase
       .from('menu_items')
-      .select('id, name, aliases, price, category, contains, valid_modifiers, available')
+      .select('*')
       .order('category', { ascending: true })
       .order('name', { ascending: true });
 
@@ -118,7 +118,7 @@ export class MenuRepository {
       .from('menu_items')
       .update({ available })
       .eq('id', id)
-      .select('id, name, aliases, price, category, contains, valid_modifiers, available')
+      .select('*')
       .single();
 
     if (error || !data) {

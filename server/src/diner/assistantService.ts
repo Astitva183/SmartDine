@@ -1,0 +1,345 @@
+import {
+  AssistantModelOutputSchema,
+  ParseOperationSchema,
+  type AssistantIntent,
+  type CartLine,
+  type DinerLanguage,
+  type DinerMenuItem,
+  type DinerPreferences,
+  type DishRecommendation,
+  type OrderView,
+  type ParseOperation,
+  type ServiceRequestKind,
+  type TableSession,
+} from '@smartdine/shared';
+import { hasGeminiConfig, type ServerEnv } from '../env.js';
+import { callGeminiJson } from '../llm/geminiParser.js';
+import { runServerDemoParse } from '../llm/demoParser.js';
+import { validateAndSanitizeParseResponse } from '../llm/parseService.js';
+import { buildAssistantSystemPrompt, buildAssistantUserPrompt } from './assistantPrompt.js';
+import { applyCartOperations, cartAsOrderLines, summariseCart } from './cart.js';
+import { normaliseAvoid } from './menuDetails.js';
+import { fitsPreferences, mergePreferences, preferencesFromQuery, readQuery, recommendByRules } from './recommender.js';
+import { DEFAULT_SUGGESTIONS, say, SPICE_WORDS, STAGE_WORDS } from './strings.js';
+
+export interface AssistantContext {
+  env: ServerEnv;
+  restaurant: string;
+  session: TableSession;
+  menu: DinerMenuItem[];
+  history: Array<{ role: 'diner' | 'assistant'; content: string }>;
+  order: OrderView | null;
+}
+
+/** Everything one assistant turn decided; the route saves it and builds the reply. */
+export interface AssistantTurn {
+  reply: string;
+  intent: AssistantIntent;
+  recommendations: DishRecommendation[];
+  dish_info_id: string | null;
+  applied_operations: ParseOperation[];
+  question: { text: string; options: string[] } | null;
+  confirm_order: boolean;
+  staff_request: { kind: ServiceRequestKind; note: string } | null;
+  suggestions: string[];
+  cart: CartLine[];
+  preferences: DinerPreferences;
+  provider: 'gemini' | 'rules';
+}
+
+const menuMap = (menu: DinerMenuItem[]) => new Map(menu.map((m) => [m.id, m]));
+
+/**
+ * Validates cart operations against the menu and the cart (the same checks the kitchen
+ * order path uses), adds "no X" notes for ingredients the table avoids, and applies them.
+ */
+export function applyAssistantOperations(
+  rawOps: unknown[],
+  menu: DinerMenuItem[],
+  cart: CartLine[],
+  prefs: DinerPreferences,
+  message: string
+) {
+  const typed = rawOps.flatMap((op) => {
+    const parsed = ParseOperationSchema.safeParse(op);
+    return parsed.success ? [parsed.data as ParseOperation] : [];
+  });
+  const clean = validateAndSanitizeParseResponse(
+    { operations: typed, unavailable: [], unknown: [] },
+    menu,
+    cartAsOrderLines(cart),
+    message
+  );
+
+  const byId = menuMap(menu);
+  const avoid = prefs.avoid ?? [];
+  const ops = clean.operations.map((op) => {
+    if (op.op !== 'add_item' || avoid.length === 0) return op;
+    const item = byId.get(op.menu_item_id);
+    if (!item) return op;
+    const extra = avoid
+      .map((a) => item.valid_modifiers.find((m) => m.toLowerCase() === `no ${a}`))
+      .filter((m): m is string => Boolean(m) && !op.modifiers.includes(m!));
+    return extra.length ? { ...op, modifiers: [...op.modifiers, ...extra] } : op;
+  });
+
+  const ask = ops.find((o): o is Extract<ParseOperation, { op: 'ask_question' }> => o.op === 'ask_question');
+  const changes = ops.filter((o) => o.op !== 'ask_question');
+  return {
+    applied: changes,
+    cart: applyCartOperations(cart, changes),
+    question: ask ? { text: ask.question, options: ask.options } : null,
+    unavailable: clean.unavailable,
+  };
+}
+
+/** Recommendations must exist, be available and fit the table's preferences. */
+export function sanitiseRecommendations(
+  recs: Array<{ menu_item_id: string; reason: string }>,
+  menu: DinerMenuItem[],
+  prefs: DinerPreferences
+): DishRecommendation[] {
+  const byId = menuMap(menu);
+  const seen = new Set<string>();
+  const out: DishRecommendation[] = [];
+  for (const r of recs) {
+    const item = byId.get(r.menu_item_id);
+    if (!item || seen.has(item.id) || !fitsPreferences(item, prefs)) continue;
+    seen.add(item.id);
+    out.push({ menu_item_id: item.id, name: item.name, price: item.price, reason: r.reason.trim() });
+    if (out.length === 4) break;
+  }
+  return out;
+}
+
+const ALLERGY_CHECK_ASKED = /severe|serious|anaphyla|dangerous|life|check with|ask the (chef|kitchen)|confirm with|call (someone|staff)|गंभीर|ಗಂಭೀರ/i;
+
+/**
+ * The model's sentence must not push a dish the table cannot eat. If the reply names a
+ * dish that breaks the table's diet or allergies (and the diner did not ask about that
+ * dish), replace it with a plain line over the safe recommendations.
+ */
+export function guardReply(
+  reply: string,
+  ctx: Pick<AssistantContext, 'menu' | 'session'>,
+  prefs: DinerPreferences,
+  recommendations: DishRecommendation[],
+  dishInfoId: string | null
+): string {
+  const lower = reply.toLowerCase();
+  const unsafe = ctx.menu.find(
+    (m) => m.id !== dishInfoId && !fitsPreferences(m, prefs) && m.available && lower.includes(m.name.toLowerCase())
+      && !ctx.session.cart.some((l) => l.menu_item_id === m.id)
+  );
+  if (!unsafe) return reply;
+  const lang = ctx.session.language;
+  return recommendations.length ? `${say(lang, 'found')} ${recommendations.map((r) => r.name).join(', ')}.` : say(lang, 'none');
+}
+
+async function geminiTurn(ctx: AssistantContext, message: string): Promise<AssistantTurn> {
+  const byId = menuMap(ctx.menu);
+  const raw = await callGeminiJson(
+    ctx.env,
+    buildAssistantSystemPrompt(ctx.restaurant),
+    buildAssistantUserPrompt({
+      language: ctx.session.language,
+      tableNumber: ctx.session.table_number,
+      menu: ctx.menu,
+      preferences: ctx.session.preferences,
+      cart: summariseCart(ctx.session.cart, byId),
+      order: ctx.order,
+      history: ctx.history.slice(-8),
+      message,
+    }),
+    { temperature: 0.35, timeoutMs: 12_000 }
+  );
+  const parsed = AssistantModelOutputSchema.safeParse(raw);
+  if (!parsed.success) throw new Error('Assistant returned an unexpected shape');
+  const out = parsed.data;
+
+  const said = out.preferences;
+  const prefs = mergePreferences(ctx.session.preferences, {
+    ...(said.veg_only !== undefined ? { veg_only: said.veg_only } : {}),
+    ...(said.budget !== undefined ? { budget: said.budget } : {}),
+    ...(said.max_spice !== undefined ? { max_spice: Math.max(0, Math.min(2, said.max_spice)) as 0 | 1 | 2 } : {}),
+    ...(said.avoid ? { avoid: normaliseAvoid(said.avoid) } : {}),
+  });
+  const ops = applyAssistantOperations(out.operations, ctx.menu, ctx.session.cart, prefs, message);
+  const dishInfo = out.dish_info_id && byId.has(out.dish_info_id) ? out.dish_info_id : null;
+  const recommendations = sanitiseRecommendations(out.recommendations, ctx.menu, prefs);
+  // A dish the table cannot eat may have been named in the words or chips, in any script:
+  // the model's own recommendations and its "mentioned" list say which dishes those were
+  const inCart = new Set(ops.cart.map((l) => l.menu_item_id));
+  const unsafeNamed = [...out.recommendations.map((r) => r.menu_item_id), ...out.mentioned].some((id) => {
+    const item = byId.get(id);
+    return item && id !== dishInfo && !inCart.has(id) && !fitsPreferences(item, prefs);
+  });
+  const lang = ctx.session.language;
+  const safeLine = recommendations.length ? `${say(lang, 'found')} ${recommendations.map((r) => r.name).join(', ')}.` : say(lang, 'none');
+  const reply = unsafeNamed ? safeLine : guardReply(out.reply.trim(), ctx, prefs, recommendations, dishInfo);
+  const suggestions = unsafeNamed ? DEFAULT_SUGGESTIONS[lang] : out.suggestions.filter((s) => s.trim()).slice(0, 4);
+
+  // Staff are called for an allergy check only when the diner asks for one or calls it severe
+  const staff =
+    out.staff_request?.kind === 'allergy_check' && !ALLERGY_CHECK_ASKED.test(message) ? null : out.staff_request;
+
+  // The order summary quotes the server's cart total, never the model's arithmetic
+  const confirm = out.confirm_order && ops.cart.length > 0;
+  const summary = summariseCart(ops.cart, byId);
+  const finalReply = confirm ? say(ctx.session.language, 'confirm', { count: summary.item_count, total: summary.subtotal }) : reply;
+
+  return {
+    reply: finalReply,
+    intent: out.intent,
+    recommendations,
+    dish_info_id: dishInfo,
+    applied_operations: ops.applied,
+    question: ops.question,
+    confirm_order: confirm,
+    staff_request: staff,
+    suggestions,
+    cart: ops.cart,
+    preferences: prefs,
+    provider: 'gemini',
+  };
+}
+
+/** Finds a dish named in the message, longest name or alias first. */
+function findDish(message: string, menu: DinerMenuItem[]) {
+  const q = ` ${message.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, ' ')} `;
+  const names = menu
+    .flatMap((m) => [m.name, ...m.aliases].map((n) => ({ n: n.toLowerCase(), m })))
+    .filter((x) => x.n.length >= 3)
+    .sort((a, b) => b.n.length - a.n.length);
+  return names.find((x) => q.includes(` ${x.n} `))?.m ?? null;
+}
+
+const QUANTITY_WORD = /\b(\d+|one|two|three|four|five|ek|do|teen|chaar|ondu|eradu|mooru|naalku)\b/i;
+
+/** The prototype's rule-based assistant, upgraded: used when Gemini is off or fails. */
+export function rulesTurn(ctx: AssistantContext, message: string): AssistantTurn {
+  const lang: DinerLanguage = ctx.session.language;
+  const q = message.toLowerCase();
+  const query = readQuery(message);
+  const prefs = mergePreferences(ctx.session.preferences, preferencesFromQuery(query));
+  const base: AssistantTurn = {
+    reply: '',
+    intent: 'other',
+    recommendations: [],
+    dish_info_id: null,
+    applied_operations: [],
+    question: null,
+    confirm_order: false,
+    staff_request: null,
+    suggestions: DEFAULT_SUGGESTIONS[lang],
+    cart: ctx.session.cart,
+    preferences: prefs,
+    provider: 'rules',
+  };
+  const byId = menuMap(ctx.menu);
+
+  const staff: ServiceRequestKind | null = /\b(water|paani|pani|neeru|thanni)\b/.test(q)
+    ? 'water'
+    : /\b(bill|cheque|check please|pay|payment)\b/.test(q)
+      ? 'bill'
+      : /\b(spoon|cutlery|fork|plate|napkin|tissue)\b/.test(q)
+        ? 'cutlery'
+        : /\b(call|send|need)\b.*\b(waiter|staff|someone|person|manager|help)\b|\bhelp me\b/.test(q)
+          ? 'call_staff'
+          : null;
+  if (staff) return { ...base, intent: staff === 'bill' ? 'bill' : 'call_staff', staff_request: { kind: staff, note: message.slice(0, 200) }, reply: say(lang, 'staff') };
+
+  if (/place (the |my )?order|order (it|now)|checkout|check out|confirm|that'?s all|thats it|bas itna|send (it|the order)/.test(q)) {
+    const cart = summariseCart(ctx.session.cart, byId);
+    return cart.item_count
+      ? { ...base, intent: 'place_order', confirm_order: true, reply: say(lang, 'confirm', { count: cart.item_count, total: cart.subtotal }) }
+      : { ...base, intent: 'place_order', reply: say(lang, 'empty') };
+  }
+
+  if (ctx.order && /where is|status|how long|kitna time|when will|ready yet|my food|my order/.test(q)) {
+    const eta = ctx.order.estimate_minutes;
+    const stage = STAGE_WORDS[lang][ctx.order.stage] ?? ctx.order.stage;
+    return { ...base, intent: 'order_status', reply: say(lang, 'status', { stage }) + (eta ? ` (~${eta} min)` : '') };
+  }
+
+  const dish = findDish(message, ctx.menu);
+  if (dish && /what is|what's|whats|ingredient|tell me|explain|how is|spicy\?|made of|made with|contain|kya hai|kaisa|enu|ಏನು|என்ன|ఏమిటి|എന്ത്|\?$/.test(q)) {
+    return {
+      ...base,
+      intent: 'dish_info',
+      dish_info_id: dish.id,
+      reply: say(lang, 'info', {
+        name: dish.name,
+        description: dish.description,
+        ingredients: dish.ingredients.slice(0, 6).join(', '),
+        spice: SPICE_WORDS[lang][dish.spice_level],
+      }),
+    };
+  }
+
+  if (/^(hi|hello|hey|namaste|namaskara|namaskaram|vanakkam)\b/.test(q) && q.length < 30) {
+    return { ...base, intent: 'greeting', reply: say(lang, 'hello') };
+  }
+
+  const wantsChange = /\b(add|want|give|get|order|i'?ll have|i will have|bring|remove|cancel|no more|instead|please|chahiye|beku|kodi)\b/.test(q) || QUANTITY_WORD.test(q) || /^(a|an)\b/.test(q);
+  if (dish && wantsChange) {
+    // Diners rarely say "one": read "a masala dosa" or "masala dosa please" as one
+    const withA = message.replace(/\b(a|an)\b/gi, '1');
+    const text = QUANTITY_WORD.test(withA) || /remove|cancel/.test(q) ? withA : `1 ${message}`;
+    const parsed = runServerDemoParse(text, ctx.menu, cartAsOrderLines(ctx.session.cart));
+    const ops = applyAssistantOperations(parsed.operations, ctx.menu, ctx.session.cart, prefs, message);
+    if (ops.question) return { ...base, intent: 'add_to_cart', question: ops.question, reply: ops.question.text };
+    if (ops.applied.length) {
+      const added = ops.applied.filter((o): o is Extract<ParseOperation, { op: 'add_item' }> => o.op === 'add_item');
+      return {
+        ...base,
+        intent: added.length ? 'add_to_cart' : 'modify_cart',
+        applied_operations: ops.applied,
+        cart: ops.cart,
+        reply: added.length
+          ? say(lang, 'added', { items: added.map((a) => `${a.quantity}× ${byId.get(a.menu_item_id)?.name}${a.modifiers.length ? ` (${a.modifiers.join(', ')})` : ''}`).join(', ') })
+          : say(lang, 'removed'),
+      };
+    }
+    if (ops.unavailable.length) {
+      const alt = ops.unavailable[0].alternatives;
+      return { ...base, intent: 'add_to_cart', reply: `${ops.unavailable[0].requested}: ${say(lang, 'none')}${alt.length ? ` → ${alt.join(', ')}` : ''}` };
+    }
+  }
+
+  if (dish && !dish.available && !query.asksForIdeas) {
+    // Sold out: say so and offer the closest dishes from the same section
+    const alternatives = ctx.menu.filter((m) => m.id !== dish.id && m.category === dish.category && fitsPreferences(m, prefs)).slice(0, 3);
+    return {
+      ...base,
+      intent: 'recommend',
+      recommendations: alternatives.map((m) => ({ menu_item_id: m.id, name: m.name, price: m.price, reason: `₹${m.price}` })),
+      reply: `${dish.name}: ${say(lang, 'soldOut')}`,
+    };
+  }
+
+  if (query.asksForIdeas || dish) {
+    const r = recommendByRules(message, ctx.menu, prefs, lang);
+    if (dish && !query.asksForIdeas) r.items = [{ item: dish, reason: r.items.find((x) => x.item.id === dish.id)?.reason ?? `₹${dish.price}` }];
+    return {
+      ...base,
+      intent: 'recommend',
+      recommendations: r.items.map(({ item, reason }) => ({ menu_item_id: item.id, name: item.name, price: item.price, reason })),
+      reply: r.items.length ? say(lang, 'found') + (r.total ? ` ₹${r.total}` : '') : say(lang, 'none'),
+    };
+  }
+
+  return { ...base, reply: say(lang, 'unknown') };
+}
+
+/** One assistant turn: Gemini when configured, the rules when it is off or fails. */
+export async function runAssistantTurn(ctx: AssistantContext, message: string): Promise<AssistantTurn> {
+  if (!ctx.env.demoMode && hasGeminiConfig(ctx.env)) {
+    try {
+      return await geminiTurn(ctx, message);
+    } catch (err) {
+      console.warn(`[SmartDine Assistant] Gemini failed, using rules: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return rulesTurn(ctx, message);
+}

@@ -226,36 +226,85 @@
   }
 }
 
+/* Receipts: a thermal-printer slip. Monospace is the printer's own voice. */
+.sd-receipt {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 13px;
+  line-height: 1.35;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* Torn top and bottom edges on the on-screen slip */
+@utility receipt-edges {
+  --tooth: 12px;
+  -webkit-mask:
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--tooth) 51% repeat-x,
+    conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / var(--tooth) 51% repeat-x;
+  mask:
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--tooth) 51% repeat-x,
+    conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / var(--tooth) 51% repeat-x;
+}
+
+#sd-print-root {
+  display: none;
+}
+
+/* The intro writes this headline and flies it into place; hide the original until it lands. */
+html[data-intro="on"] [data-hero-title] {
+  visibility: hidden;
+}
+
 @media print {
-  body * {
-    visibility: hidden;
+  @page {
+    margin: 6mm;
   }
-  #sd-print-modal-root,
-  #sd-print-modal-root > div {
-    position: static !important;
-    transform: none !important;
-    background: transparent !important;
-    box-shadow: none !important;
-    border: none !important;
-    padding: 0 !important;
-  }
-  #sd-print-ticket,
-  #sd-print-ticket * {
-    visibility: visible;
-    color: #000000 !important;
-  }
-  #sd-print-ticket {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
-    max-width: 80mm;
-    max-height: none !important;
-    overflow: visible !important;
+  html,
+  body {
     background: #ffffff !important;
-    box-shadow: none !important;
-    border: none !important;
-    -webkit-mask: none !important;
-    mask: none !important;
   }
+  /* Only the slip goes to paper: no page, no backgrounds, no blank trailing pages */
+  body > *:not(#sd-print-root) {
+    display: none !important;
+  }
+  #sd-print-root {
+    display: block !important;
+  }
+  #sd-print-root .sd-receipt {
+    margin: 0 auto;
+    padding: 0;
+    color: #000000;
+    background: #ffffff;
+  }
+}
+
+/* A stainless thali rim: brushed metal light from the top left, a darker lip below. */
+@utility steel-rim {
+  background:
+    radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0) 42%),
+    conic-gradient(from 210deg, #f4f6f4, #b9c2bd, #e9ece9, #9aa59f, #dfe4e0, #c4ccc7, #f4f6f4);
+  box-shadow:
+    0 12px 22px -10px rgba(15, 42, 29, 0.55),
+    0 2px 3px rgba(15, 42, 29, 0.18),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.6);
+}
+
+/* The painted green wall of a darshini, with a chalk kolam drawn around a dot grid. */
+@utility kolam-wall {
+  background-color: var(--color-chalk-board);
+  background-image:
+    radial-gradient(ellipse 80% 55% at 85% 0%, rgba(244, 180, 0, 0.14), transparent 60%),
+    radial-gradient(ellipse 70% 50% at 0% 100%, rgba(30, 122, 70, 0.35), transparent 65%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56' viewBox='0 0 56 56'%3E%3Cg fill='none' stroke='%23EEF2EA' stroke-opacity='0.075' stroke-width='1.4' stroke-linecap='round'%3E%3Cpath d='M28 6c12 0 22 10 22 22S40 50 28 50 6 40 6 28 16 6 28 6z'/%3E%3Cpath d='M28 0v12M28 44v12M0 28h12M44 28h12'/%3E%3C/g%3E%3Cg fill='%23EEF2EA' fill-opacity='0.16'%3E%3Ccircle cx='28' cy='28' r='1.8'/%3E%3Ccircle cx='0' cy='0' r='1.8'/%3E%3Ccircle cx='56' cy='0' r='1.8'/%3E%3Ccircle cx='0' cy='56' r='1.8'/%3E%3Ccircle cx='56' cy='56' r='1.8'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: auto, auto, 56px 56px;
+}
+
+/* The table's own page: steel, with a faint kolam under everything and morning light at the top. */
+@utility table-canvas {
+  background-color: var(--color-steel);
+  background-image:
+    linear-gradient(180deg, rgba(31, 58, 47, 0.07), transparent 220px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56' viewBox='0 0 56 56'%3E%3Cpath d='M28 6c12 0 22 10 22 22S40 50 28 50 6 40 6 28 16 6 28 6z' fill='none' stroke='%230F2A1D' stroke-opacity='0.045' stroke-width='1.2'/%3E%3Ccircle cx='28' cy='28' r='1.5' fill='%230F2A1D' fill-opacity='0.09'/%3E%3C/svg%3E");
+  background-size: auto, 56px 56px;
+  background-attachment: scroll, fixed;
 }

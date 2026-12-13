@@ -41,7 +41,8 @@
   --color-chalk-muted: #A9BDB1;
 
   /* Type */
-  --font-sans: "Anek Latin", ui-sans-serif, system-ui, sans-serif;
+  /* One family, every table language: each Anek cut carries its own script */
+  --font-sans: "Anek Latin", "Anek Kannada", "Anek Devanagari", "Anek Tamil", "Anek Telugu", "Anek Malayalam", ui-sans-serif, system-ui, sans-serif;
   --font-kannada: "Anek Kannada", "Anek Latin", ui-sans-serif, sans-serif;
 
   /* Motion */

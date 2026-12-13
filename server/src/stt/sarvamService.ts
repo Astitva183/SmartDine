@@ -6,7 +6,7 @@ export const SARVAM_STT_MODEL = 'saaras:v4';
 export const SARVAM_MAX_DURATION_SECONDS = 30;
 export const SARVAM_MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 
-export type SarvamLanguageCode = 'unknown' | 'en-IN' | 'hi-IN' | 'kn-IN';
+export type SarvamLanguageCode = 'unknown' | 'en-IN' | 'hi-IN' | 'kn-IN' | 'ta-IN' | 'te-IN' | 'ml-IN';
 export type SarvamSttMode = 'codemix' | 'transcribe' | 'translate' | 'verbatim' | 'translit';
 
 export interface TranscribeAudioInput {
@@ -44,7 +44,7 @@ export class SttServiceError extends Error {
   }
 }
 
-const SUPPORTED_LANGUAGE_CODES = new Set<string>(['unknown', 'en-IN', 'hi-IN', 'kn-IN']);
+const SUPPORTED_LANGUAGE_CODES = new Set<string>(['unknown', 'en-IN', 'hi-IN', 'kn-IN', 'ta-IN', 'te-IN', 'ml-IN']);
 
 export function normalizeLanguageCode(raw?: string): SarvamLanguageCode {
   if (!raw) return 'unknown';
@@ -55,23 +55,34 @@ export function normalizeLanguageCode(raw?: string): SarvamLanguageCode {
   return 'unknown';
 }
 
+/** Spoken quantities in Kannada and Hindi that Saaras otherwise mishears ("ek" -> "he had"). */
+const NUMBER_KEYTERMS = ['ondu', 'eradu', 'mooru', 'naalku', 'ek', 'do', 'teen', 'chaar'];
+
 /**
- * Builds up to 50 dish/modifier keyterms (max 64 chars each) to bias Saaras v4
- * toward the restaurant's exact South Indian menu names.
+ * Builds up to 50 keyterms (max 64 chars each) to bias Saaras v4 toward this menu:
+ * every dish name first, then spoken number words, then the dishes' common aliases.
  */
 export function buildMenuKeyterms(menu: MenuItem[]): string[] {
   const seen = new Set<string>();
   const terms: string[] = [];
+  const add = (raw: string) => {
+    const term = raw.trim();
+    const key = term.toLowerCase();
+    if (!term || term.length > 64 || seen.has(key) || terms.length >= 50) return;
+    seen.add(key);
+    terms.push(term);
+  };
 
-  for (const item of menu) {
-    const cleanName = item.name.trim();
-    if (cleanName && cleanName.length <= 64 && !seen.has(cleanName.toLowerCase())) {
-      seen.add(cleanName.toLowerCase());
-      terms.push(cleanName);
+  for (const item of menu) add(item.name);
+  for (const word of NUMBER_KEYTERMS) add(word);
+  // Aliases round-robin, so every dish gets its most common other name in before the cap
+  const maxAliases = Math.max(0, ...menu.map((m) => m.aliases.length));
+  for (let i = 0; i < maxAliases && terms.length < 50; i += 1) {
+    for (const item of menu) {
+      const alias = item.aliases[i];
+      if (alias) add(alias);
     }
-    if (terms.length >= 50) break;
   }
-
   return terms;
 }
 

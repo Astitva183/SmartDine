@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { ToggleMenuAvailabilityPayloadSchema } from '@smartdine/shared';
 import { HttpError, type MenuRepository } from '../db/repository.js';
+import { toDinerMenuItem } from '../diner/menuDetails.js';
 
 export function createMenuRouter(getRepo: () => MenuRepository | null): Router {
   const router = Router();
@@ -15,7 +16,8 @@ export function createMenuRouter(getRepo: () => MenuRepository | null): Router {
     }
 
     try {
-      const items = await repo.listMenuItems();
+      // Each dish with its description, ingredients, spice and diet, for the diner menu
+      const items = (await repo.listMenuItems()).map(toDinerMenuItem);
       res.json({ items });
     } catch (err) {
       res.status(500).json({

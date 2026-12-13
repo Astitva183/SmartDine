@@ -1,588 +1,473 @@
-import { useEffect, useMemo, useState } from 'react';
-import { KolamBackdrop } from '../components/ui/Backdrops';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { motion } from 'motion/react';
-import {
-  ArrowUpRight,
-  AudioWaveform,
-  ChefHat,
-  Languages,
-  Mic,
-  Radio,
-  ShieldCheck,
-  Sparkles,
-} from 'lucide-react';
-import { SMARTDINE_CONFIG, type MenuItem } from '@smartdine/shared';
-import { SD_MOTION } from '../design-system/tokens';
-import { fetchHealth, fetchMenu, type HealthPayload } from '../lib/api';
-import { hasSupabaseClientConfig } from '../lib/supabase';
-import { HeroDemo } from '../components/home/HeroDemo';
-import { SkeletonBlock } from '../components/ui/Skeleton';
-import { DishPhoto } from '../components/ui/DishPhoto';
+import { motion, useInView, useReducedMotion, useScroll, useSpring } from 'motion/react';
+import { ArrowUpRight, BellRing, ChefHat, Database, Ear, MessageSquareText, QrCode, ShieldCheck, Smartphone, Sparkles, Volume2 } from 'lucide-react';
+import QRCode from 'qrcode';
+import type { ReviewsPayload } from '@smartdine/shared';
 import { DISH_PHOTO_CREDITS } from '../data/dishPhotos';
-import {
-  AcousticMotionGraphic,
-  AmbientAura,
-  ScrollPop,
-  SignalFlowTrack,
-  TypewriterText,
-} from '../components/ui/MotionPrimitives';
+import { SD_MOTION } from '../design-system/tokens';
+import { LIVE_STEPS, LiveOrder, activeStep } from '../components/home/LiveOrder';
+import { LanguageTabs } from '../components/home/LanguageTabs';
+import { MOVES, WorldMap } from '../components/home/MarketMap';
+import { ReviewCard } from '../components/diner/ReviewCard';
+import { Stars } from '../components/diner/DishBits';
+import { SteelPlate } from '../components/ui/SteelPlate';
+import { useIntroDone } from '../components/intro/introKit';
+import { fetchReviews } from '../lib/dinerApi';
 
-function StatusRow({ label, value, good }: { label: string; value: string; good: boolean | null }) {
+const HEADLINE = 'Ask the table what to eat. The kitchen gets every word.';
+
+function Nav() {
   return (
-    <div className="flex items-baseline justify-between gap-4 border-b border-steel-3/70 py-3.5 last:border-b-0">
-      <dt className="text-ink-2">{label}</dt>
-      <dd className="flex items-center gap-2.5 font-semibold text-ink">
-        <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
-          {good === true && (
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-leaf opacity-55" />
-          )}
-          <span
-            className={`relative inline-flex h-2.5 w-2.5 rounded-full ${
-              good === null ? 'bg-turmeric' : good ? 'bg-leaf' : 'bg-kumkum'
-            }`}
+    <header className="kolam-wall sticky top-0 z-40 text-chalk shadow-[0_10px_30px_-20px_rgba(0,0,0,0.8)]">
+      <div className="mx-auto flex max-w-[1240px] items-center justify-between gap-4 px-5 py-3.5 sm:px-10">
+        <Link to="/" className="flex items-baseline gap-3">
+          <span lang="kn" className="font-kannada text-2xl leading-none font-bold text-turmeric">ನಮ್ಮ ದರ್ಶಿನಿ</span>
+          <span className="hidden text-sm font-medium text-chalk-muted sm:inline">SmartDine</span>
+        </Link>
+        <nav className="flex items-center gap-1" aria-label="Screens">
+          <Link to="/staff" className="hidden rounded-xl px-3.5 py-2 text-sm font-semibold hover:bg-chalk/10 sm:inline-block">Floor</Link>
+          <Link to="/chef" className="rounded-xl px-3.5 py-2 text-sm font-semibold hover:bg-chalk/10">Kitchen</Link>
+          <Link to="/table/4" className="rounded-xl bg-turmeric px-4 py-2 text-sm font-bold text-ink hover:brightness-105">Sit at table 4</Link>
+        </nav>
+      </div>
+    </header>
+  );
+}
+
+function Hero() {
+  const ready = useIntroDone();
+  const [t, setT] = useState(0);
+  const onTime = useCallback((v: number) => setT(v), []);
+  const step = activeStep(t);
+  const reduce = useReducedMotion();
+  const words = HEADLINE.split(' ');
+
+  return (
+    <section className="kolam-wall relative isolate overflow-hidden text-chalk">
+      <div className="mx-auto grid max-w-[1240px] items-center gap-12 px-5 pt-14 pb-12 sm:px-10 lg:grid-cols-[1.12fr_0.88fr] lg:pt-20 lg:pb-16">
+        <div>
+          <h1 data-hero-title data-hero-text={HEADLINE} className="font-wide text-[clamp(2.5rem,6vw,5rem)] leading-[0.98] font-bold tracking-[-0.025em]">
+            {words.map((w, i) => (
+              <motion.span
+                key={i}
+                className="inline-block pr-[0.22em]"
+                initial={reduce ? false : { opacity: 0, y: '0.5em', filter: 'blur(6px)' }}
+                animate={ready ? { opacity: 1, y: 0, filter: 'blur(0px)' } : {}}
+                transition={{ duration: 0.6, delay: 0.05 * i, ease: [0.22, 1, 0.36, 1] }}
+              >
+                {w}
+              </motion.span>
+            ))}
+          </h1>
+          <motion.p
+            initial={reduce ? false : { opacity: 0 }}
+            animate={ready ? { opacity: 1 } : {}}
+            transition={{ duration: 0.8, delay: 0.6 }}
+            className="mt-6 max-w-[52ch] text-lg leading-relaxed text-chalk-muted sm:text-xl"
+          >
+            Diners scan the QR on their table and talk to a food assistant in Kannada, Hindi, Tamil, Telugu, Malayalam or English. It knows what is in every
+            dish, keeps allergies in mind, and sends the order straight to the kitchen. A person is always one tap away.
+          </motion.p>
+
+          {/* The steps the phone is going through, lit as it reaches each one */}
+          <ol className="mt-8 hidden flex-col gap-1.5 lg:flex" aria-label="What happens in the order on the right">
+            {LIVE_STEPS.map((s, i) => {
+              const on = i === step;
+              const done = i < step;
+              return (
+                <li key={s.label} className="flex items-center gap-3">
+                  <span
+                    className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold tnum transition-colors duration-300 ${
+                      on ? 'bg-turmeric text-ink' : done ? 'bg-leaf text-paper' : 'bg-chalk/10 text-chalk-muted'
+                    }`}
+                  >
+                    {i + 1}
+                  </span>
+                  <span className={`text-base font-semibold transition-colors duration-300 sm:text-lg ${on ? 'text-chalk' : done ? 'text-chalk/80' : 'text-chalk-muted/70'}`}>{s.label}</span>
+                </li>
+              );
+            })}
+          </ol>
+
+          <div className="mt-9 flex flex-wrap gap-3">
+            <Link to="/table/4" className="inline-flex items-center gap-2 rounded-2xl bg-turmeric px-6 py-3.5 text-lg font-bold text-ink shadow-lift hover:brightness-105">
+              Sit at table 4 <ArrowUpRight className="h-5 w-5" aria-hidden="true" />
+            </Link>
+            <a href="#try" className="inline-flex items-center gap-2 rounded-2xl px-6 py-3.5 text-lg font-semibold ring-1 ring-chalk/30 hover:bg-chalk/10">
+              Scan it on your phone <QrCode className="h-5 w-5" aria-hidden="true" />
+            </a>
+          </div>
+        </div>
+
+        <div className="relative">
+          <LiveOrder start={ready} onTime={onTime} />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Pain() {
+  const figures = [
+    { big: '5–8', label: 'order errors a day per 100 covers on paper tickets', src: 'DineOpen' },
+    { big: '₹22.5–36k', label: 'lost a month to remakes, at about ₹150 each', src: 'DineOpen' },
+    { big: '45 min', label: 'a night a waiter spends on about 40 counter trips', src: 'Petpooja' },
+    { big: '~60%', label: 'of Indian restaurant operators report staff shortages', src: 'NRAI 2024, via Petpooja' },
+  ];
+  return (
+    <section className="bg-steel">
+      <div className="mx-auto max-w-[1240px] px-5 py-20 sm:px-10">
+        <h2 className="font-wide max-w-[22ch] text-[clamp(2rem,4vw,3rem)] leading-tight font-bold">Details die between the table and the kitchen.</h2>
+        <dl className="mt-10 grid gap-y-8 sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-ink/15">
+          {figures.map((f) => (
+            <div key={f.label} className="lg:px-6 lg:first:pl-0">
+              <dt className="font-wide text-[2.6rem] leading-none font-bold text-kumkum-deep tnum">{f.big}</dt>
+              <dd className="mt-3 text-lg font-medium">{f.label}</dd>
+              <dd className="mt-2 text-xs font-semibold text-ink-3">Vendor estimate, {f.src}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </section>
+  );
+}
+
+function Languages() {
+  return (
+    <section className="table-canvas">
+      <div className="mx-auto max-w-[1240px] px-5 py-20 sm:px-10">
+        <h2 className="font-wide max-w-[24ch] text-[clamp(2rem,4vw,3rem)] leading-tight font-bold">Six languages, one menu. The diner picks; the kitchen still reads English.</h2>
+        <p className="mt-4 max-w-[60ch] text-lg text-ink-2">Pick a language to see the same question asked and answered in it. Sarvam hears and speaks it; Gemini understands it.</p>
+        <div className="mt-10">
+          <LanguageTabs />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** The allergy check, as it happened in testing: the AI suggested a cashew dish in Kannada, and the server replaced the reply. */
+function Safety() {
+  const ref = useRef<HTMLDivElement>(null);
+  const seen = useInView(ref, { once: true, amount: 0.5 });
+  const reduce = useReducedMotion();
+  const struck = seen || Boolean(reduce);
+  const steps = [
+    { title: 'The diner says it once', text: '“No nuts at this table.” It is saved for everyone at the table, and the menu marks every dish that has them.' },
+    { title: 'The AI drafts a reply', text: 'Gemini must list every dish it names, in whatever script it wrote the reply in.' },
+    { title: 'The server checks each dish', text: 'Ingredients are matched to allergens: cashew to tree nuts, rava to gluten, ghee to dairy.' },
+    { title: 'Anything unsafe is replaced', text: 'The diner only ever sees safe dishes. Adding one they avoid takes a second, deliberate tap.' },
+  ];
+  return (
+    <section className="bg-paper">
+      <div className="mx-auto grid max-w-[1240px] gap-12 px-5 py-20 sm:px-10 lg:grid-cols-2 lg:items-center">
+        <div>
+          <h2 className="font-wide max-w-[20ch] text-[clamp(2rem,4vw,3rem)] leading-tight font-bold">Allergies are checked by the server, not left to the AI.</h2>
+          <ol className="mt-8 flex flex-col gap-5">
+            {steps.map((s, i) => (
+              <li key={s.title} className="flex gap-4">
+                <span className="font-wide text-2xl leading-none font-bold text-kumkum tnum">{i + 1}</span>
+                <div>
+                  <h3 className="text-lg font-bold">{s.title}</h3>
+                  <p className="mt-0.5 text-ink-2">{s.text}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+
+        <div ref={ref} className="rounded-[32px] bg-steel p-5 sm:p-7">
+          <p className="text-sm font-semibold text-ink-3">Table 4 avoids nuts. The diner asks in Kannada for something sweet.</p>
+          <div className="mt-4 rounded-[22px] bg-paper p-4 shadow-slip">
+            <p className="text-xs font-semibold text-ink-3">Gemini's draft</p>
+            <p lang="kn" className="relative mt-1 inline-block text-lg">
+              ಸಿಹಿಗೆ ಕೇಸರಿ ಬಾತ್ ಚೆನ್ನಾಗಿರುತ್ತದೆ.
+              <motion.span
+                aria-hidden="true"
+                className="absolute top-1/2 left-0 h-[3px] w-full origin-left rounded-full bg-kumkum"
+                initial={{ scaleX: 0 }}
+                animate={struck ? { scaleX: 1 } : {}}
+                transition={{ duration: 0.6, delay: 0.5, ease: 'easeOut' }}
+              />
+            </p>
+            <motion.p
+              initial={{ opacity: 0 }}
+              animate={struck ? { opacity: 1 } : {}}
+              transition={{ delay: 1.1 }}
+              className="mt-2 flex items-center gap-2 text-sm font-semibold text-kumkum-deep"
+            >
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" /> Kesari Bath has cashew. Blocked.
+            </motion.p>
+          </div>
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={struck ? { opacity: 1, y: 0 } : {}}
+            transition={{ ...SD_MOTION.card, delay: 1.6 }}
+            className="mt-3 rounded-[22px] bg-paper p-4 shadow-slip ring-2 ring-leaf/40"
+          >
+            <p className="text-xs font-semibold text-leaf-deep">What the diner sees</p>
+            <div className="mt-2 flex items-center gap-3">
+              <SteelPlate menuItemId="mysore_pak" name="Mysore Pak" size={64} />
+              <p lang="kn" className="text-lg leading-snug">ಸಿಹಿಗೆ Mysore Pak ಪ್ರಯತ್ನಿಸಿ. ಇದರಲ್ಲಿ ಬೀಜಗಳಿಲ್ಲ.</p>
+            </div>
+          </motion.div>
+          <p className="mt-4 text-sm text-ink-3">This exact case came up in testing. It is now covered by an automated test.</p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function TryIt() {
+  const [qr, setQr] = useState<string | null>(null);
+  const url = typeof window === 'undefined' ? '/table/4' : `${window.location.origin}/table/4`;
+  useEffect(() => {
+    QRCode.toDataURL(url, { margin: 1, width: 360, color: { dark: '#0F2A1D', light: '#FBFCFA' } }).then(setQr).catch(() => setQr(null));
+  }, [url]);
+  const screens = [
+    { to: '/table/4', Icon: Smartphone, name: 'Table', who: "On the diner's phone", text: 'Pick a language, ask the assistant, check allergens, order, follow it, pay and rate.' },
+    { to: '/staff', Icon: BellRing, name: 'Floor', who: 'For the floor staff', text: 'Table calls with allergy checks first, open orders, printable table QR codes and insights.' },
+    { to: '/chef', Icon: ChefHat, name: 'Kitchen', who: 'On the kitchen wall', text: 'Tickets land with allergies in red. The cook replies Got it or Can’t do.' },
+  ];
+  return (
+    <section id="try" className="kolam-wall relative isolate scroll-mt-16 overflow-hidden text-chalk">
+      <div className="mx-auto max-w-[1240px] px-5 py-20 sm:px-10">
+        <div className="grid gap-10 lg:grid-cols-[1fr_auto] lg:items-end">
+          <div>
+            <h2 className="font-wide max-w-[20ch] text-[clamp(2rem,4vw,3rem)] leading-tight font-bold">Three screens, in step with each other.</h2>
+            <p className="mt-4 max-w-[52ch] text-lg text-chalk-muted">
+              Order on one, and the other two update within seconds. Open them side by side, or scan the code to sit at table 4 on your own phone.
+            </p>
+          </div>
+          <figure className="flex items-center gap-4 rounded-[28px] bg-paper p-3 pr-6 text-ink">
+            {qr ? <img src={qr} alt="QR code that opens table 4" className="h-36 w-36 rounded-2xl" /> : <span className="h-36 w-36 rounded-2xl bg-steel" />}
+            <figcaption>
+              <p className="font-wide text-xl font-bold">Table 4</p>
+              <p className="mt-1 max-w-[16ch] text-sm text-ink-2">Scan with your phone camera, on the same Wi-Fi as this laptop.</p>
+            </figcaption>
+          </figure>
+        </div>
+        <div className="mt-10 grid gap-5 md:grid-cols-3">
+          {screens.map((s, i) => (
+            <Link
+              key={s.to}
+              to={s.to}
+              className={`group flex flex-col rounded-[30px] p-7 transition-transform duration-300 hover:-translate-y-1 ${i === 0 ? 'bg-turmeric text-ink' : 'bg-chalk/8 ring-1 ring-chalk/15 hover:bg-chalk/12'}`}
+            >
+              <s.Icon className="h-7 w-7" aria-hidden="true" />
+              <p className={`mt-6 text-sm font-semibold ${i === 0 ? 'text-ink-2' : 'text-chalk-muted'}`}>{s.who}</p>
+              <h3 className="font-wide mt-1 text-4xl font-bold">{s.name}</h3>
+              <p className={`mt-3 flex-1 text-lg ${i === 0 ? '' : 'text-chalk-muted'}`}>{s.text}</p>
+              <span className={`mt-6 inline-flex items-center gap-2 font-bold ${i === 0 ? '' : 'text-turmeric'}`}>
+                Open {s.name.toLowerCase()} <ArrowUpRight className="h-5 w-5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden="true" />
+              </span>
+            </Link>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function World() {
+  const [active, setActive] = useState<string | null>(null);
+  return (
+    <section className="chalkboard relative isolate overflow-hidden border-t border-chalk-line/60 text-chalk">
+      <div className="mx-auto max-w-[1240px] px-5 py-20 sm:px-10">
+        <h2 className="font-wide max-w-[26ch] text-[clamp(2rem,4vw,3rem)] leading-tight font-bold">
+          People can already order food by voice at home. At the restaurant table, someone still writes it down.
+        </h2>
+        <div className="mt-8 rounded-[32px] bg-chalk-board-2/60 p-4 ring-1 ring-chalk-line sm:p-6">
+          <WorldMap active={active} />
+        </div>
+        <ul className="mt-6 grid gap-x-8 gap-y-5 md:grid-cols-2 lg:grid-cols-3">
+          {MOVES.map((m) => (
+            <li
+              key={m.who}
+              tabIndex={0}
+              onMouseEnter={() => setActive(m.pin)}
+              onMouseLeave={() => setActive(null)}
+              onFocus={() => setActive(m.pin)}
+              onBlur={() => setActive(null)}
+              className={`border-l-[3px] pl-4 outline-none focus-visible:bg-chalk/5 ${m.hot ? 'border-turmeric' : 'border-chalk-line'}`}
+            >
+              <h3 className="font-wide text-xl font-bold">{m.who}</h3>
+              <p className="text-sm font-semibold text-chalk-muted">
+                {m.where}, {m.when}
+              </p>
+              <p className="mt-1.5 text-chalk-muted">{m.what}</p>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-8 max-w-[70ch] text-lg">
+          Swiggy brought Sarvam's voice to ordering at home. SmartDine brings the same voice to the table: it hears the diner in their language, and the kitchen
+          gets a clean ticket.
+        </p>
+        <p className="mt-4 text-sm text-chalk-muted">Selected public announcements, not exhaustive. Dots mark each company’s home region, approximately.</p>
+      </div>
+    </section>
+  );
+}
+
+function Reviews() {
+  const [data, setData] = useState<ReviewsPayload | null>(null);
+  const reduce = useReducedMotion();
+  useEffect(() => {
+    fetchReviews().then(setData).catch(() => setData(null));
+  }, []);
+  if (!data || data.reviews.length === 0) return null;
+  const dist = [5, 4, 3, 2, 1].map((n) => data.reviews.filter((r) => Math.round(r.rating) === n).length);
+  const max = Math.max(1, ...dist);
+  return (
+    <section className="bg-steel">
+      <div className="mx-auto max-w-[1240px] px-5 py-20 sm:px-10">
+        <div className="grid gap-10 lg:grid-cols-[22rem_1fr]">
+          <div>
+            <h2 className="font-wide text-[clamp(2rem,4vw,3rem)] leading-tight font-bold">What diners say</h2>
+            <div className="mt-6 flex items-center gap-5 rounded-[26px] bg-paper p-5 shadow-slip">
+              <div className="text-center">
+                <p className="font-wide text-5xl font-bold tnum">{(data.place.rating ?? 0).toFixed(1)}</p>
+                <Stars value={data.place.rating ?? 0} />
+                <p className="mt-1 text-sm text-ink-3 tnum">{data.place.total} reviews</p>
+              </div>
+              <div className="flex flex-1 flex-col gap-1.5" aria-hidden="true">
+                {dist.map((c, i) => (
+                  <div key={i} className="flex items-center gap-2 text-xs text-ink-3">
+                    <span className="w-2 tnum">{5 - i}</span>
+                    <span className="h-2 flex-1 overflow-hidden rounded-full bg-steel-2">
+                      <motion.span
+                        className="block h-full rounded-full bg-turmeric-deep"
+                        initial={{ width: reduce ? `${(c / max) * 100}%` : 0 }}
+                        whileInView={{ width: `${(c / max) * 100}%` }}
+                        viewport={{ once: true }}
+                        transition={{ duration: 0.8, delay: 0.1 * i }}
+                      />
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <p className="mt-4 text-sm text-ink-3">
+              {data.source === 'google'
+                ? 'Live reviews from the restaurant’s Google Maps listing.'
+                : 'Sample reviews for the demo. With a Google Places key, the restaurant’s live Google Maps reviews show here and in the app.'}
+            </p>
+          </div>
+          <ul className="grid gap-5 sm:grid-cols-2">
+            {data.reviews.slice(0, 4).map((r, i) => (
+              <li key={`${r.author}-${i}`} className="rounded-[24px] bg-paper p-5 shadow-slip">
+                <ReviewCard review={r} compact />
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Built() {
+  const ref = useRef<HTMLOListElement>(null);
+  const seen = useInView(ref, { once: true, amount: 0.4 });
+  const reduce = useReducedMotion();
+  const parts = [
+    { Icon: Ear, name: 'Hear', tech: 'Sarvam Saaras', text: 'Speech to text in six Indian languages, tuned with the menu’s dish names.' },
+    { Icon: Sparkles, name: 'Understand', tech: 'Gemini', text: 'Recommends, explains dishes and edits the cart, answering in strict JSON.' },
+    { Icon: ShieldCheck, name: 'Check', tech: 'Express server', text: 'Only real, available dishes. Server prices. Allergens and diet checked on every reply.' },
+    { Icon: Database, name: 'Send', tech: 'Supabase realtime', text: 'The ticket reaches the kitchen display and the floor view within seconds.' },
+    { Icon: Volume2, name: 'Speak', tech: 'Sarvam Bulbul', text: 'The reply is read aloud in the diner’s language, with prices said as rupees.' },
+  ];
+  return (
+    <section className="table-canvas">
+      <div className="mx-auto max-w-[1240px] px-5 py-20 sm:px-10">
+        <h2 className="font-wide max-w-[22ch] text-[clamp(2rem,4vw,3rem)] leading-tight font-bold">How one spoken order travels.</h2>
+        <ol ref={ref} className="relative mt-12 grid gap-8 md:grid-cols-5 md:gap-5">
+          <motion.span
+            aria-hidden="true"
+            className="absolute top-7 right-[10%] left-[1.75rem] hidden h-[3px] origin-left rounded-full bg-turmeric md:block"
+            initial={{ scaleX: reduce ? 1 : 0 }}
+            animate={seen ? { scaleX: 1 } : {}}
+            transition={{ duration: 1.6, ease: 'easeInOut' }}
           />
-        </span>
-        {value}
-      </dd>
-    </div>
+          {parts.map((p, i) => (
+            <motion.li
+              key={p.name}
+              className="relative"
+              initial={reduce ? false : { opacity: 0, y: 14 }}
+              animate={seen ? { opacity: 1, y: 0 } : {}}
+              transition={{ duration: 0.5, delay: 0.3 * i }}
+            >
+              <span className="relative z-10 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-ink text-turmeric shadow-lift">
+                <p.Icon className="h-6 w-6" aria-hidden="true" />
+              </span>
+              <h3 className="font-wide mt-4 text-xl font-bold">
+                <span className="mr-1.5 text-turmeric-deep tnum">{i + 1}</span>
+                {p.name}
+              </h3>
+              <p className="text-sm font-semibold text-leaf-deep">{p.tech}</p>
+              <p className="mt-1.5 text-ink-2">{p.text}</p>
+            </motion.li>
+          ))}
+        </ol>
+        <p className="mt-10 flex items-start gap-2 text-ink-2">
+          <MessageSquareText className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+          Anything the assistant should not decide, such as a severe allergy, payment or help at the table, goes to a person on the floor view.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function Footer() {
+  return (
+    <footer className="kolam-wall text-chalk-muted">
+      <div className="mx-auto max-w-[1240px] px-5 py-12 text-sm sm:px-10">
+        <p>Pain-point figures are vendor estimates (DineOpen, Petpooja) that we are validating with waiters.</p>
+        {/* The photos are CC BY / CC BY-SA, which require crediting each photographer */}
+        <details className="mt-4">
+          <summary className="cursor-pointer font-semibold hover:text-chalk">Dish photo credits</summary>
+          <ul className="mt-3 grid gap-x-6 gap-y-1 sm:grid-cols-2">
+            {Object.entries(DISH_PHOTO_CREDITS).map(([id, c]) => (
+              <li key={id}>
+                <a href={c.page} target="_blank" rel="noreferrer" className="underline decoration-chalk-line underline-offset-2 hover:text-chalk">
+                  {c.title}
+                </a>{' '}
+                by {c.artist},{' '}
+                <a href={c.licenseUrl} target="_blank" rel="noreferrer" className="underline decoration-chalk-line underline-offset-2 hover:text-chalk">
+                  {c.license}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </details>
+      </div>
+    </footer>
   );
 }
 
 export function HomePage() {
-  const [health, setHealth] = useState<HealthPayload | null>(null);
-  const [menu, setMenu] = useState<MenuItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const realtimeConfigured = hasSupabaseClientConfig();
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    async function loadStatus() {
-      try {
-        const healthData = await fetchHealth(controller.signal);
-        if (controller.signal.aborted) return;
-        setHealth(healthData);
-        if (healthData.supabaseConnected) {
-          const items = await fetchMenu(controller.signal);
-          if (!controller.signal.aborted) {
-            setMenu(items);
-          }
-        }
-      } catch (err) {
-        if (controller.signal.aborted) return;
-        setError(
-          err instanceof Error && err.message !== 'Failed to fetch'
-            ? err.message
-            : 'The order server is not running. Start it with npm run dev.'
-        );
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-        }
-      }
-    }
-
-    void loadStatus();
-    return () => controller.abort();
-  }, []);
-
-  const menuByCategory = useMemo(() => {
-    const groups = new Map<string, MenuItem[]>();
-    for (const item of menu) {
-      const list = groups.get(item.category) ?? [];
-      list.push(item);
-      groups.set(item.category, list);
-    }
-    return Array.from(groups.entries());
-  }, [menu]);
-
-  const offCount = menu.filter((m) => !m.available).length;
-
+  const { scrollYProgress } = useScroll();
+  const bar = useSpring(scrollYProgress, { stiffness: 140, damping: 24 });
   return (
-    <motion.div
+    <motion.main
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={SD_MOTION.page}
-      className="steel-canvas relative isolate min-h-screen overflow-x-clip text-ink"
+      className="relative min-h-screen overflow-x-clip bg-steel text-ink"
     >
-      <AmbientAura tone="light" />
-      <KolamBackdrop />
-
-      {/* Sticky frosted navigation */}
-      <header className="glass-bar sticky top-0 z-30">
-        <div className="mx-auto flex max-w-[1240px] items-center justify-between gap-4 px-6 py-4 sm:px-10">
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-ink text-turmeric shadow-sm">
-              <AudioWaveform className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <div className="flex items-baseline gap-2.5">
-              <span className="font-kannada text-[1.5rem] leading-none font-bold" lang="kn">
-                ನಮ್ಮ ದರ್ಶಿನಿ
-              </span>
-              <span className="hidden text-sm font-medium text-ink-2 sm:inline">
-                {SMARTDINE_CONFIG.restaurantName} · SmartDine Voice
-              </span>
-            </div>
-          </div>
-          <nav className="glass-track flex items-center gap-1 rounded-2xl p-1" aria-label="Views">
-            <Link
-              to="/waiter"
-              className="relative rounded-xl px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-white/60"
-            >
-              Waiter
-            </Link>
-            <Link
-              to="/chef"
-              className="glass-pill-ink relative rounded-xl px-4 py-2 text-sm font-semibold text-steel transition-[filter] hover:brightness-125"
-            >
-              Kitchen
-            </Link>
-          </nav>
-        </div>
-      </header>
-
-      <div className="mx-auto max-w-[1240px] px-6 sm:px-10">
-        {/* Hero */}
-        <section className="pt-10 pb-20 sm:pt-16">
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={SD_MOTION.card}
-            className="mb-6 inline-flex items-center gap-2.5 rounded-full bg-paper/90 px-4 py-1.5 text-sm font-semibold text-ink ring-1 ring-steel-3 shadow-xs"
-          >
-            <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-leaf opacity-65" />
-              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-leaf" />
-            </span>
-            <span>Voice-first floor POS · Kannada, Hindi &amp; English</span>
-          </motion.div>
-
-          <h1 className="font-wide max-w-[16ch] text-[clamp(2.65rem,6.3vw,5.25rem)] leading-[0.98] font-bold tracking-[-0.025em]">
-            <TypewriterText
-              text="Say the order. The kitchen gets every word."
-              speedMs={24}
-              delayMs={120}
-              cursorClassName="bg-turmeric"
-            />
-          </h1>
-
-          <motion.p
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ ...SD_MOTION.card, delay: 0.35 }}
-            className="mt-6 max-w-[58ch] text-xl leading-relaxed text-ink-2"
-          >
-            Waiters speak naturally in Kannada, Hindi, English, or all three. SmartDine checks every
-            line against today&apos;s menu, clarifies ambiguity before cooking starts, and hangs the
-            ticket on the kitchen rail with dietary alerts that can&apos;t be missed.
-          </motion.p>
-
-          <div className="mt-12">
-            <HeroDemo />
-          </div>
-        </section>
-
-        {/* Scroll-reveal pipeline motion graphics */}
-        <section aria-label="How voice reaches the pass" className="pb-24">
-          <ScrollPop className="mb-8 flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="text-xs font-bold tracking-[0.18em] text-leaf uppercase">Voice Pipeline</p>
-              <h2 className="font-wide mt-1.5 text-[2rem] leading-tight font-bold">
-                <TypewriterText
-                  text="Built for the noise of a real dining floor"
-                  triggerOnView
-                  speedMs={22}
-                  cursorClassName="bg-leaf"
-                />
-              </h2>
-            </div>
-            <p className="max-w-[38ch] text-ink-2">
-              Every stage guards against dropped modifiers, guessed quantities, and out-of-stock surprises.
-            </p>
-          </ScrollPop>
-
-          <div className="grid gap-5 md:grid-cols-3">
-            {/* Step 1 */}
-            <ScrollPop delay={0.04} className="h-full">
-              <div className="glass-paper flex h-full flex-col justify-between rounded-[28px] p-6 ring-1 ring-steel-3/80">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="rounded-full bg-turmeric-tint px-3 py-1 text-xs font-bold text-[#6B4C00]">
-                      01 · CAPTURE
-                    </span>
-                    <Languages className="h-5 w-5 text-ink-3" aria-hidden="true" />
-                  </div>
-                  <h3 className="font-wide mt-4 text-xl font-bold">
-                    <TypewriterText text="Code-mixed speech" triggerOnView speedMs={25} delayMs={80} />
-                  </h3>
-                  <p className="mt-2 text-ink-2">
-                    Sarvam AI <code className="rounded bg-steel-2 px-1.5 py-0.5 text-sm">saaras:v4</code> biased
-                    with live menu terms transcribes messy floor audio accurately.
-                  </p>
-                </div>
-
-                <div className="mt-6 flex items-center justify-between rounded-2xl bg-ink px-4 py-3 text-steel">
-                  <div className="flex gap-1.5 text-xs font-bold">
-                    <span className="rounded-md bg-white/12 px-2 py-1 text-turmeric">KN</span>
-                    <span className="rounded-md bg-white/12 px-2 py-1">HI</span>
-                    <span className="rounded-md bg-white/12 px-2 py-1">EN</span>
-                  </div>
-                  <AcousticMotionGraphic />
-                </div>
-              </div>
-            </ScrollPop>
-
-            {/* Step 2 */}
-            <ScrollPop delay={0.14} className="h-full">
-              <div className="glass-paper flex h-full flex-col justify-between rounded-[28px] p-6 ring-1 ring-steel-3/80">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="rounded-full bg-kumkum-tint px-3 py-1 text-xs font-bold text-kumkum-deep">
-                      02 · VERIFY
-                    </span>
-                    <ShieldCheck className="h-5 w-5 text-kumkum" aria-hidden="true" />
-                  </div>
-                  <h3 className="font-wide mt-4 text-xl font-bold">
-                    <TypewriterText
-                      text="Dietary & menu shield"
-                      triggerOnView
-                      speedMs={25}
-                      delayMs={140}
-                      cursorClassName="bg-kumkum"
-                    />
-                  </h3>
-                  <p className="mt-2 text-ink-2">
-                    Self-corrections resolve cleanly, vague items trigger spoken clarifications, and
-                    allergies lock into high-visibility flags.
-                  </p>
-                </div>
-
-                <div className="mt-6 flex flex-wrap items-center gap-2 rounded-2xl bg-steel/80 px-4 py-3 ring-1 ring-steel-3/70">
-                  <motion.span
-                    animate={{ scale: [1, 1.06, 1] }}
-                    transition={{ duration: 2.2, repeat: Infinity }}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-kumkum px-2.5 py-1 text-xs font-bold text-white"
-                  >
-                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                    no onion
-                  </motion.span>
-                  <span className="inline-flex items-center rounded-lg bg-paper px-2.5 py-1 text-xs font-semibold text-ink ring-1 ring-steel-3">
-                    extra crispy
-                  </span>
-                  <span className="ml-auto text-xs font-bold text-leaf">Grounded</span>
-                </div>
-              </div>
-            </ScrollPop>
-
-            {/* Step 3 */}
-            <ScrollPop delay={0.24} className="h-full">
-              <div className="glass-paper flex h-full flex-col justify-between rounded-[28px] p-6 ring-1 ring-steel-3/80">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="rounded-full bg-leaf-tint px-3 py-1 text-xs font-bold text-leaf-deep">
-                      03 · RELAY
-                    </span>
-                    <Radio className="h-5 w-5 text-leaf" aria-hidden="true" />
-                  </div>
-                  <h3 className="font-wide mt-4 text-xl font-bold">
-                    <TypewriterText
-                      text="Live revision sync"
-                      triggerOnView
-                      speedMs={25}
-                      delayMs={200}
-                      cursorClassName="bg-leaf"
-                    />
-                  </h3>
-                  <p className="mt-2 text-ink-2">
-                    Post-send edits bump ticket revisions and warn waiters before altering dishes
-                    already cooking on the pass.
-                  </p>
-                </div>
-
-                <div className="mt-6 rounded-2xl bg-chalk-board px-4 py-3 text-chalk">
-                  <div className="mb-2 flex items-center justify-between text-xs font-bold">
-                    <span className="text-turmeric">Table 4 · Rev 2</span>
-                    <span className="rounded-full bg-leaf/25 px-2 py-0.5 text-[#8FE0AE]">Synced</span>
-                  </div>
-                  <SignalFlowTrack />
-                </div>
-              </div>
-            </ScrollPop>
-          </div>
-        </section>
-
-        {/* Two doors: floor and kitchen */}
-        <section aria-label="Open a view" className="pb-24">
-          <ScrollPop className="mb-8">
-            <p className="text-xs font-bold tracking-[0.18em] text-ink-3 uppercase">Stations</p>
-            <h2 className="font-wide mt-1.5 text-[2rem] leading-tight font-bold">
-              <TypewriterText text="Two views, synchronized in real time" triggerOnView speedMs={22} />
-            </h2>
-          </ScrollPop>
-
-          <div className="grid gap-6 md:grid-cols-2">
-            <ScrollPop delay={0.05}>
-              <Link
-                to="/waiter"
-                className="glass-paper group relative flex min-h-[21rem] flex-col justify-between overflow-hidden rounded-[34px] p-8 ring-1 ring-steel-3 transition-all duration-300 hover:-translate-y-1 hover:shadow-lift"
-              >
-                <div className="relative z-10">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-turmeric-tint px-3 py-1 text-xs font-bold text-[#6B4C00]">
-                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                    MOBILE FLOOR POS
-                  </span>
-                  <h3 className="font-wide mt-4 text-[2.35rem] leading-none font-bold">
-                    <TypewriterText text="Waiter" triggerOnView speedMs={35} delayMs={60} />
-                  </h3>
-                  <p className="mt-3 max-w-[30ch] text-lg text-ink-2">
-                    Take each table&apos;s order by voice on your phone, resolve clarifications, and
-                    send updates straight to the pass.
-                  </p>
-                </div>
-                <span className="relative z-10 inline-flex items-center gap-2 text-lg font-semibold text-ink">
-                  Open the waiter view
-                  <ArrowUpRight
-                    className="h-5 w-5 transition-transform duration-300 group-hover:translate-x-1 group-hover:-translate-y-1"
-                    aria-hidden="true"
-                  />
-                </span>
-                <div className="absolute right-8 bottom-8" aria-hidden="true">
-                  <span className="absolute -inset-3 rounded-full bg-turmeric/25 opacity-0 blur-md transition-all duration-500 group-hover:scale-125 group-hover:opacity-100" />
-                  <span className="absolute inset-0 rounded-full bg-turmeric opacity-0 transition-all duration-500 group-hover:scale-150 group-hover:opacity-25" />
-                  <span className="steel-brushed relative block h-24 w-24 rounded-full p-[5px] shadow-[0_10px_24px_-10px_rgba(15,42,29,0.6)] transition-transform duration-300 group-hover:scale-105">
-                    <span className="flex h-full w-full items-center justify-center rounded-full bg-turmeric text-ink">
-                      <Mic className="h-9 w-9" />
-                    </span>
-                  </span>
-                </div>
-              </Link>
-            </ScrollPop>
-
-            <ScrollPop delay={0.15}>
-              <Link
-                to="/chef"
-                className="chalkboard group relative flex min-h-[21rem] flex-col justify-between overflow-hidden rounded-[34px] p-8 text-chalk ring-1 ring-chalk-line/70 transition-all duration-300 hover:-translate-y-1 hover:shadow-lift"
-              >
-                <div className="relative z-10">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-turmeric ring-1 ring-white/10">
-                    <ChefHat className="h-3.5 w-3.5" aria-hidden="true" />
-                    LANDSCAPE KDS BOARD
-                  </span>
-                  <h3 className="font-wide mt-4 text-[2.35rem] leading-none font-bold">
-                    <TypewriterText
-                      text="Kitchen"
-                      triggerOnView
-                      speedMs={35}
-                      delayMs={120}
-                      cursorClassName="bg-chalk"
-                    />
-                  </h3>
-                  <p className="mt-3 max-w-[24ch] text-lg text-chalk-muted">
-                    Tickets hang on the rail, oldest first. Confirm dietary rules and mark dishes
-                    ready as they leave the pass.
-                  </p>
-                </div>
-                <span className="relative z-10 inline-flex items-center gap-2 text-lg font-semibold text-chalk">
-                  Open the kitchen board
-                  <ArrowUpRight
-                    className="h-5 w-5 transition-transform duration-300 group-hover:translate-x-1 group-hover:-translate-y-1"
-                    aria-hidden="true"
-                  />
-                </span>
-                <div className="absolute right-0 bottom-20 hidden w-[45%] sm:block" aria-hidden="true">
-                  <div className="steel-brushed h-2.5 rounded-l-full shadow-md" />
-                  <div className="flex gap-3 pl-4">
-                    {[
-                      { t: '4', band: 'bg-turmeric', rows: 3 },
-                      { t: '7', band: 'bg-steel-2', rows: 2 },
-                    ].map((slip, i) => (
-                      <div
-                        key={slip.t}
-                        className="w-28 origin-top transition-transform duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover:rotate-[-4deg]"
-                        style={{ transitionDelay: `${i * 70}ms` }}
-                      >
-                        <div className="perforated -mt-0.5 bg-paper pb-3 text-ink shadow-md">
-                          <div className={`px-2.5 pt-3 pb-1.5 font-wide font-bold ${slip.band}`}>
-                            Table {slip.t}
-                          </div>
-                          {Array.from({ length: slip.rows }).map((_, r) => (
-                            <div
-                              key={r}
-                              className="mx-2.5 mt-2 h-2 rounded-full bg-steel-3"
-                              style={{ width: `${70 - r * 12}%` }}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </Link>
-            </ScrollPop>
-          </div>
-        </section>
-
-        {/* Behind the counter: system status and today's menu (scroll-revealed) */}
-        <section className="grid gap-10 border-t border-steel-3/80 py-16 lg:grid-cols-[1fr_2fr]">
-          <ScrollPop>
-            <div className="glass-paper rounded-[28px] p-6 ring-1 ring-steel-3/80">
-              <p className="text-xs font-bold tracking-[0.16em] text-ink-3 uppercase">Diagnostics</p>
-              <h2 className="font-wide mt-1 text-2xl font-bold">
-                <TypewriterText text="Behind the counter" triggerOnView speedMs={24} />
-              </h2>
-              {error && (
-                <p role="alert" className="mt-4 rounded-2xl bg-kumkum-tint px-4 py-3 text-kumkum-deep">
-                  {error}
-                </p>
-              )}
-              {loading ? (
-                <div className="mt-4 space-y-3">
-                  {[0, 1, 2, 3].map((i) => (
-                    <SkeletonBlock key={i} className="h-8" />
-                  ))}
-                </div>
-              ) : health ? (
-                <>
-                  <dl className="mt-4">
-                    <StatusRow
-                      label="Order server"
-                      value={health.supabaseConnected ? 'Connected' : 'Not connected'}
-                      good={health.supabaseConnected}
-                    />
-                    <StatusRow
-                      label="Live updates"
-                      value={realtimeConfigured ? 'Set up' : 'Key missing'}
-                      good={realtimeConfigured}
-                    />
-                    <StatusRow
-                      label="Reading orders with"
-                      value={
-                        health.demoMode
-                          ? 'Demo rules'
-                          : health.geminiConfigured
-                            ? 'Gemini'
-                            : 'Gemini (key missing)'
-                      }
-                      good={health.demoMode ? null : Boolean(health.geminiConfigured)}
-                    />
-                    <StatusRow
-                      label="Speech recognition"
-                      value={
-                        health.sttProvider === 'sarvam'
-                          ? health.sarvamConfigured
-                            ? 'Sarvam'
-                            : 'Sarvam (key missing)'
-                          : health.sttProvider
-                      }
-                      good={
-                        health.sttProvider === 'sarvam'
-                          ? health.sarvamConfigured
-                            ? true
-                            : null
-                          : null
-                      }
-                    />
-                  </dl>
-                  {health.error && <p className="mt-4 text-sm text-kumkum-deep">{health.error}</p>}
-                </>
-              ) : null}
-            </div>
-          </ScrollPop>
-
-          <div>
-            <ScrollPop className="flex flex-wrap items-baseline justify-between gap-4">
-              <div>
-                <p className="text-xs font-bold tracking-[0.16em] text-leaf uppercase">Live Menu Seed</p>
-                <h2 className="font-wide mt-1 text-2xl font-bold">
-                  <TypewriterText text="Today's menu" triggerOnView speedMs={24} cursorClassName="bg-leaf" />
-                </h2>
-              </div>
-              {menu.length > 0 && (
-                <span className="rounded-full bg-paper px-3.5 py-1 text-sm font-semibold text-ink-2 ring-1 ring-steel-3">
-                  {menu.length} dishes{offCount > 0 ? `, ${offCount} off` : ' · all on'}
-                </span>
-              )}
-            </ScrollPop>
-
-            {loading ? (
-              <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                {[0, 1, 2, 3, 4, 5].map((i) => (
-                  <SkeletonBlock key={i} className="h-24 rounded-2xl" />
-                ))}
-              </div>
-            ) : menu.length === 0 ? (
-              <ScrollPop className="mt-5">
-                <p className="max-w-[60ch] rounded-2xl bg-paper/85 p-5 text-ink-2 ring-1 ring-steel-3">
-                  No dishes yet. Add your Supabase keys to <code className="rounded bg-steel-2 px-1">.env</code>, run
-                  the migration in <code className="rounded bg-steel-2 px-1">supabase/migrations</code>, then{' '}
-                  <code className="rounded bg-steel-2 px-1">npm run seed</code>.
-                </p>
-              </ScrollPop>
-            ) : (
-              <div className="mt-5 grid gap-5 sm:grid-cols-2">
-                {menuByCategory.map(([category, items], catIndex) => (
-                  <ScrollPop key={category} delay={Math.min(catIndex * 0.06, 0.24)}>
-                    <div className="glass-paper h-full rounded-[24px] p-5 ring-1 ring-steel-3/80">
-                      <h3 className="font-wide mb-3 flex items-center justify-between border-b border-steel-3/70 pb-2 text-lg font-bold text-ink">
-                        <TypewriterText text={category} triggerOnView speedMs={26} />
-                        <span className="tnum text-xs font-semibold text-ink-3">{items.length}</span>
-                      </h3>
-                      <ul className="space-y-1">
-                        {items.map((item) => (
-                          <li key={item.id} className="flex items-center gap-3 py-1">
-                            <DishPhoto menuItemId={item.id} name={item.name} size="sm" muted={!item.available} />
-                            <span className={item.available ? 'font-medium' : 'text-ink-3 line-through'}>
-                              {item.name}
-                            </span>
-                            <span className="mb-1 flex-1 border-b border-dotted border-steel-3" aria-hidden="true" />
-                            {item.available ? (
-                              <span className="tnum font-semibold text-ink-2">
-                                {SMARTDINE_CONFIG.currencySymbol}
-                                {item.price}
-                              </span>
-                            ) : (
-                              <span className="text-xs font-bold text-kumkum">Off today</span>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  </ScrollPop>
-                ))}
-              </div>
-            )}
-
-            <details className="mt-8 text-sm text-ink-3">
-              <summary className="cursor-pointer font-semibold text-ink-2 hover:text-ink">
-                Dish photo credits
-              </summary>
-              <p className="mt-3 max-w-[70ch]">
-                Photos from Wikimedia Commons, cropped and resized. Each is used under the licence shown.
-              </p>
-              <ul className="mt-3 grid gap-x-8 gap-y-1.5 sm:grid-cols-2">
-                {Object.entries(DISH_PHOTO_CREDITS).map(([id, c]) => (
-                  <li key={id}>
-                    <a href={c.page} target="_blank" rel="noreferrer" className="underline decoration-steel-3 underline-offset-2 hover:text-ink">
-                      {c.title}
-                    </a>{' '}
-                    by {c.artist},{' '}
-                    {c.licenseUrl ? (
-                      <a href={c.licenseUrl} target="_blank" rel="noreferrer license" className="underline decoration-steel-3 underline-offset-2 hover:text-ink">
-                        {c.license}
-                      </a>
-                    ) : (
-                      c.license
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          </div>
-        </section>
-      </div>
-    </motion.div>
+      <motion.div style={{ scaleX: bar }} className="fixed top-0 right-0 left-0 z-50 h-1 origin-left bg-turmeric" aria-hidden="true" />
+      <Nav />
+      <Hero />
+      <Pain />
+      <Languages />
+      <Safety />
+      <TryIt />
+      <World />
+      <Reviews />
+      <Built />
+      <Footer />
+    </motion.main>
   );
 }

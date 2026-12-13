@@ -163,6 +163,11 @@ export interface ParseResponse {
   unavailable: UnavailableItemReport[];
   unknown: string[];
   unsupported_modifiers?: UnsupportedModifierReport[];
+  /**
+   * The transcript rewritten against the menu: misheard words replaced with the dish or
+   * number the waiter meant ("salad dosa" -> "Masala Dosa", "he had" -> "one").
+   */
+  corrected_transcript?: string;
 }
 
 export interface ParseRequestPayload {

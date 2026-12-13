@@ -1,12 +1,12 @@
 import { Suspense, lazy } from 'react';
-import { Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import { GlassFilter } from './components/ui/GlassFilter';
+import { IntroSplash } from './components/intro/IntroSplash';
 
 const HomePage = lazy(() => import('./pages/HomePage').then((m) => ({ default: m.HomePage })));
-const WaiterPage = lazy(() =>
-  import('./pages/WaiterPage').then((m) => ({ default: m.WaiterPage }))
-);
+const DinerPage = lazy(() => import('./pages/DinerPage').then((m) => ({ default: m.DinerPage })));
+const StaffPage = lazy(() => import('./pages/StaffPage').then((m) => ({ default: m.StaffPage })));
 const ChefPage = lazy(() => import('./pages/ChefPage').then((m) => ({ default: m.ChefPage })));
 
 export function App() {
@@ -15,6 +15,7 @@ export function App() {
   return (
     <MotionConfig reducedMotion="user">
       <GlassFilter />
+      <IntroSplash />
       <AnimatePresence mode="wait">
         <Suspense
           fallback={
@@ -23,7 +24,11 @@ export function App() {
         >
           <Routes location={location} key={location.pathname}>
             <Route path="/" element={<HomePage />} />
-            <Route path="/waiter" element={<WaiterPage />} />
+            <Route path="/table/:tableNumber" element={<DinerPage />} />
+            <Route path="/table" element={<Navigate to="/table/4" replace />} />
+            <Route path="/staff" element={<StaffPage />} />
+            {/* The waiter screen was replaced by the diner's AI assistant */}
+            <Route path="/waiter" element={<Navigate to="/table/4" replace />} />
             <Route path="/chef" element={<ChefPage />} />
           </Routes>
         </Suspense>

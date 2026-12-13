@@ -5,38 +5,25 @@ import test, { before } from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { MenuItem } from '../shared/src/index.ts';
-import { createEmptyTableState } from '../client/src/data/mockWaiterData.ts';
 
 // Ensure React global is present before loading TSX components
 (globalThis as unknown as { React: typeof React }).React = React;
 
-let OrderLineCard: typeof import('../client/src/components/waiter/OrderLineCard.tsx').OrderLineCard;
-let AlertBanners: typeof import('../client/src/components/waiter/AlertBanners.tsx').AlertBanners;
-let QuestionCard: typeof import('../client/src/components/waiter/QuestionCard.tsx').QuestionCard;
-let TopBar: typeof import('../client/src/components/waiter/TopBar.tsx').TopBar;
-let MicAndActionDock: typeof import('../client/src/components/waiter/MicAndActionDock.tsx').MicAndActionDock;
 let TicketCard: typeof import('../client/src/components/chef/TicketCard.tsx').TicketCard;
 let ChefMenuTab: typeof import('../client/src/components/chef/ChefMenuTab.tsx').ChefMenuTab;
-let PrintTicketModal: typeof import('../client/src/components/chef/PrintTicketModal.tsx').PrintTicketModal;
+let chefTicketToReceipt: typeof import('../client/src/components/chef/PrintTicketModal.tsx').chefTicketToReceipt;
+let Receipt: typeof import('../client/src/components/receipt/Receipt.tsx').Receipt;
 let VoiceWaveform: typeof import('../client/src/components/ui/VoiceWaveform.tsx').VoiceWaveform;
-let WaiterMenuBrowser: typeof import('../client/src/components/waiter/WaiterMenuBrowser.tsx').WaiterMenuBrowser;
 let MemoryRouter: typeof import('react-router-dom').MemoryRouter;
-let TranscriptStrip: typeof import('../client/src/components/waiter/TranscriptStrip.tsx').TranscriptStrip;
 
 before(async () => {
-  ({ OrderLineCard } = await import('../client/src/components/waiter/OrderLineCard.tsx'));
-  ({ AlertBanners } = await import('../client/src/components/waiter/AlertBanners.tsx'));
-  ({ QuestionCard } = await import('../client/src/components/waiter/QuestionCard.tsx'));
-  ({ TopBar } = await import('../client/src/components/waiter/TopBar.tsx'));
-  ({ MicAndActionDock } = await import('../client/src/components/waiter/MicAndActionDock.tsx'));
   ({ TicketCard } = await import('../client/src/components/chef/TicketCard.tsx'));
   ({ ChefMenuTab } = await import('../client/src/components/chef/ChefMenuTab.tsx'));
-  ({ PrintTicketModal } = await import('../client/src/components/chef/PrintTicketModal.tsx'));
+  ({ chefTicketToReceipt } = await import('../client/src/components/chef/PrintTicketModal.tsx'));
+  ({ Receipt } = await import('../client/src/components/receipt/Receipt.tsx'));
   ({ VoiceWaveform } = await import('../client/src/components/ui/VoiceWaveform.tsx'));
-  ({ WaiterMenuBrowser } = await import('../client/src/components/waiter/WaiterMenuBrowser.tsx'));
   // Dynamic import so the router context matches the ESM build the components use
   ({ MemoryRouter } = await import('react-router-dom'));
-  ({ TranscriptStrip } = await import('../client/src/components/waiter/TranscriptStrip.tsx'));
 });
 
 const seedMenu = JSON.parse(
@@ -46,141 +33,6 @@ const seedMenu = JSON.parse(
 const menuById = new Map(seedMenu.map((item) => [item.id, item]));
 const masalaDosa = menuById.get('masala_dosa')!;
 const tea = menuById.get('tea')!;
-
-test('OrderLineCard renders accessible controls, badges, and Can\'t do / Unavailable callouts', () => {
-  const html = renderToStaticMarkup(
-    <OrderLineCard
-      line={{
-        lineId: 'line-1',
-        menuItemId: 'masala_dosa',
-        quantity: 2,
-        modifiers: ['no onion', 'extra crispy'],
-        itemStatus: 'cannot_make',
-        changeMarker: 'changed',
-        changeNote: 'Qty 2',
-      }}
-      menuItem={masalaDosa}
-      onIncrement={() => {}}
-      onDecrement={() => {}}
-      onRemoveLine={() => {}}
-      onRemoveModifier={() => {}}
-      onOpenModifierPicker={() => {}}
-    />
-  );
-
-  assert.match(html, /Masala Dosa/);
-  assert.match(html, /Changed/);
-  assert.match(html, /\(Qty 2\)/);
-  assert.match(html, /Can&#x27;t do|Can't do/);
-  assert.match(html, /Kitchen can&#x27;t make this dish|Kitchen can't make this dish/);
-  assert.match(html, /aria-label="Increase Masala Dosa quantity"/);
-  assert.match(html, /aria-label="Decrease Masala Dosa quantity"/);
-  assert.match(html, /aria-label="Remove Masala Dosa"/);
-  assert.match(html, /no onion/);
-
-  const unavailDraftHtml = renderToStaticMarkup(
-    <OrderLineCard
-      line={{
-        lineId: 'line-2',
-        menuItemId: 'tea',
-        quantity: 1,
-        modifiers: [],
-        itemStatus: 'new',
-        changeMarker: 'none',
-      }}
-      menuItem={{ ...tea, available: false }}
-      onIncrement={() => {}}
-      onDecrement={() => {}}
-      onRemoveLine={() => {}}
-      onRemoveModifier={() => {}}
-      onOpenModifierPicker={() => {}}
-    />
-  );
-  assert.match(unavailDraftHtml, /Unavailable/);
-  assert.match(unavailDraftHtml, /Marked unavailable by kitchen/);
-
-  const unavailPostSendNewHtml = renderToStaticMarkup(
-    <OrderLineCard
-      line={{
-        lineId: 'line-3',
-        menuItemId: 'tea',
-        quantity: 1,
-        modifiers: [],
-        itemStatus: 'new',
-        changeMarker: 'new',
-        changeNote: 'New item',
-      }}
-      menuItem={{ ...tea, available: false }}
-      onIncrement={() => {}}
-      onDecrement={() => {}}
-      onRemoveLine={() => {}}
-      onRemoveModifier={() => {}}
-      onOpenModifierPicker={() => {}}
-    />
-  );
-  assert.match(unavailPostSendNewHtml, /Unavailable/);
-});
-
-test('AlertBanners renders offline, error, menu broadcast, unavailable alternatives policy, and alreadyStarted dialog', () => {
-  const hiddenAltHtml = renderToStaticMarkup(
-    <AlertBanners
-      isOffline={true}
-      onReconnect={() => {}}
-      errorMessage="Mic blocked"
-      onRetryError={() => {}}
-      onDismissError={() => {}}
-      unavailableItems={[
-        {
-          requested: 'Filter Coffee',
-          alternatives: ['Tea', 'Badam Milk'],
-          alternatives_requested: false,
-        },
-      ]}
-      revealedAlternatives={{}}
-      onRequestAlternatives={() => {}}
-      onPickAlternative={() => {}}
-      onDismissUnavailable={() => {}}
-      unknownItems={['pizza']}
-      onDismissUnknown={() => {}}
-      unsupportedModifiers={[
-        {
-          menu_item_id: 'masala_dosa',
-          item_name: 'Masala Dosa',
-          modifier: 'without chutney',
-          valid_options: ['no onion', 'extra crispy'],
-        },
-      ]}
-      onKeepSpecialNote={() => {}}
-      onUseValidModifier={() => {}}
-      onDismissUnsupportedModifier={() => {}}
-      kitchenToast={{
-        id: 't1',
-        tableNumber: 1,
-        itemName: 'Filter Coffee',
-        status: 'cannot_make',
-        message: 'Marked unavailable for everyone',
-        isMenuBroadcast: true,
-      }}
-      onDismissToast={() => {}}
-      alreadyStartedPrompt={{
-        lineId: 'l1',
-        dishName: 'Plain Dosa',
-        actionLabel: 'Remove Plain Dosa',
-        pendingAction: () => {},
-      }}
-      onConfirmAlreadyStarted={() => {}}
-      onCancelAlreadyStarted={() => {}}
-    />
-  );
-
-  assert.match(hiddenAltHtml, /Connection lost/);
-  assert.match(hiddenAltHtml, /Menu update from the kitchen/);
-  assert.match(hiddenAltHtml, /Show alternatives/);
-  assert.equal(/Add Tea/.test(hiddenAltHtml), false, 'Alternatives hidden until requested');
-  assert.match(hiddenAltHtml, /Not found on menu: pizza/);
-  assert.match(hiddenAltHtml, /Unsupported modifier on Masala Dosa/);
-  assert.match(hiddenAltHtml, /Chef has already started Plain Dosa/);
-});
 
 test('TicketCard enforces dietary acknowledgement, Can\'t do button, and safe sole-cancelled footer', () => {
   const dietaryTicketHtml = renderToStaticMarkup(
@@ -347,10 +199,9 @@ test('TicketCard enforces dietary acknowledgement, Can\'t do button, and safe so
   assert.equal(/Late|Getting long|animate-pulse/.test(readyTicketHtml), false);
 });
 
-test('PrintTicketModal excludes removed/cannot_make items and marks NEW, CHANGED, and DIETARY notes', () => {
-  const kotHtml = renderToStaticMarkup(
-    <PrintTicketModal
-      ticket={{
+test('Kitchen ticket slip excludes removed/cannot_make items and marks NEW, CHANGED, and DIETARY notes', () => {
+  const receipt = chefTicketToReceipt(
+    {
         id: 't-print',
         tableNumber: 6,
         waiterName: 'Karthik',
@@ -395,143 +246,100 @@ test('PrintTicketModal excludes removed/cannot_make items and marks NEW, CHANGED
             changeMarker: 'none',
           },
         ],
-      }}
-      menuById={menuById}
-      onClose={() => {}}
-    />
+    },
+    menuById
   );
+  const kotHtml = renderToStaticMarkup(<Receipt data={receipt} kind="kot" />);
 
-  assert.match(kotHtml, /UPDATED TICKET · REV 2/);
+  assert.match(kotHtml, /UPDATED · REV 2/);
   assert.match(kotHtml, /Masala Dosa/);
-  assert.match(kotHtml, /\[CHANGED: \+ extra crispy\]/);
-  assert.match(kotHtml, /\[DIETARY\] no onion/);
-  assert.match(kotHtml, /\[NEW\]/);
+  assert.match(kotHtml, /CHANGED/);
+  assert.match(kotHtml, /\+ extra crispy/);
+  assert.match(kotHtml, /!! no onion/);
+  assert.match(kotHtml, /NEW/);
   assert.equal(/Kesari Bath/.test(kotHtml), false, 'cannot_make item excluded from active KOT');
   assert.equal(/\bTea\b/.test(kotHtml), false, 'removed item excluded from active KOT');
+
+  const billHtml = renderToStaticMarkup(<Receipt data={receipt} kind="bill" />);
+  assert.match(billHtml, /Tax invoice/);
+  assert.match(billHtml, /CGST 2\.5%/);
+  assert.equal(/Kesari Bath/.test(billHtml), false, 'cannot_make item is not billed');
 });
 
-test('TopBar, QuestionCard, MicAndActionDock, and ChefMenuTab render valid accessible controls', () => {
-  const tables = {
-    1: createEmptyTableState(1),
-    2: createEmptyTableState(2),
-    3: createEmptyTableState(3),
-    4: createEmptyTableState(4),
-    5: createEmptyTableState(5),
-    6: createEmptyTableState(6),
-    7: createEmptyTableState(7),
-    8: createEmptyTableState(8),
-  };
 
-  const topHtml = renderToStaticMarkup(
-    <MemoryRouter>
-    <TopBar
-      tables={tables}
-      activeTable={1}
-      onSelectTable={() => {}}
-      connectionStatus="connected"
-      isMuted={false}
-      onToggleMute={() => {}}
-      onOpenDemoLab={() => {}}
-    />
-    </MemoryRouter>
-  );
-  assert.match(topHtml, /aria-label="Table selector"/);
-  assert.match(topHtml, /aria-pressed="false"/);
-  assert.match(topHtml, /Live/);
-
-  const transcriptHtml = renderToStaticMarkup(
-    <TranscriptStrip
-      lastParsedTranscript="Two dosa, one no onion"
-      pendingTranscript={null}
-      pendingProvider={null}
-      onChangePendingTranscript={() => {}}
-      onConfirmParsePending={() => {}}
-      onDiscardPending={() => {}}
-      isListening={false}
-      isTranscribing={false}
-      sttProvider="sarvam"
-      onToggleSttProvider={() => {}}
-      browserSttSupported={true}
-      languageHint="kn-IN"
-      onCycleLanguageHint={() => {}}
-      processedSeconds={0.8}
-    />
-  );
-  assert.match(transcriptHtml, /Read in 0\.8s/);
-  assert.match(transcriptHtml, /Two dosa, one no onion/);
-
-  const qHtml = renderToStaticMarkup(
-    <QuestionCard
-      questionState={{
-        question: 'Which dosa: Masala, Plain, or Set?',
-        options: ['Masala Dosa', 'Plain Dosa', 'Set Dosa'],
-        ambiguityType: 'item',
-      }}
-      onSelectOption={() => {}}
-      onEditTranscript={() => {}}
-      onDismiss={() => {}}
-    />
-  );
-  assert.match(qHtml, /Which dosa: Masala, Plain, or Set\?/);
-  assert.match(qHtml, /Tap the dish, or say it/);
-  assert.match(qHtml, /Edit transcript instead/);
-
-  const dockHtml = renderToStaticMarkup(
-    <MicAndActionDock
-      micState="idle"
-      sttProvider="sarvam"
-      recordingSeconds={0}
-      onMicTap={() => {}}
-      onSubmitTypedText={() => {}}
-      canSend={false}
-      hasQuestionPending={true}
-      ticketStatus="draft"
-      revision={1}
-      hasUnsentEdits={false}
-      activeLineCount={1}
-      orderTotal={90}
-      currencySymbol="₹"
-      onSendToKitchen={() => {}}
-    />
-  );
-  assert.match(dockHtml, /Resolve the items above first/);
-
-  const menuTabHtml = renderToStaticMarkup(
-    <ChefMenuTab menu={seedMenu.slice(0, 3)} onToggleAvailability={() => {}} />
-  );
+test('Chef menu tab and voice waveform still render their controls', () => {
+  const menuTabHtml = renderToStaticMarkup(<ChefMenuTab menu={seedMenu.slice(0, 3)} onToggleAvailability={() => {}} />);
   assert.match(menuTabHtml, /role="switch"/);
   assert.match(menuTabHtml, /aria-label="Search menu items"/);
+  assert.equal(renderToStaticMarkup(<VoiceWaveform active={false} />), '');
+  assert.match(renderToStaticMarkup(<VoiceWaveform active levels={[0.2, 0.4, 0.85, 0.5, 0.9, 0.3, 0.6, 0.4, 0.25]} />), /scaleY\(0\.85\)/);
 });
 
-test('VoiceWaveform & WaiterMenuBrowser render live audio bands, quick-add controls, and unavailable guards', () => {
-  const inactiveWave = renderToStaticMarkup(<VoiceWaveform active={false} />);
-  assert.equal(inactiveWave, '');
+test('Diner app: allergens are words on every dish, what the table avoids is flagged, and sample reviews say so', async () => {
+  const { toDinerMenuItem } = await import('../server/src/diner/menuDetails.ts');
+  const { MenuPanel } = await import('../client/src/components/diner/MenuPanel.tsx');
+  const { DishSheet } = await import('../client/src/components/diner/DishSheet.tsx');
+  const { LanguageWelcome } = await import('../client/src/components/diner/LanguageWelcome.tsx');
+  const { OrderPanel } = await import('../client/src/components/diner/OrderPanel.tsx');
+  const { ReviewsSheet } = await import('../client/src/components/diner/ReviewsSheet.tsx');
+  const { LangContext } = await import('../client/src/diner/i18n.ts');
+  const { MotionConfig } = await import('motion/react');
+  const dinerMenu = seedMenu.map(toDinerMenuItem);
+  const emptyCart = { lines: [], item_count: 0, subtotal: 0 };
+  const reviews = JSON.parse(fs.readFileSync(path.resolve('data/sample_reviews.json'), 'utf-8'));
+  const payload = {
+    source: 'sample' as const,
+    place: { name: 'Namma Darshini', rating: 4.5, total: 12, maps_url: null },
+    reviews: reviews.reviews.map((r: object) => ({ ...r, author_photo: null })),
+    smartdine: { average: null, count: 0 },
+  };
+  const noop = () => {};
 
-  const liveWave = renderToStaticMarkup(
-    <VoiceWaveform active={true} levels={[0.2, 0.4, 0.85, 0.5, 0.9, 0.3, 0.6, 0.4, 0.25]} />
+  const menuHtml = renderToStaticMarkup(
+    <MenuPanel menu={dinerMenu} cart={emptyCart} preferences={{ avoid: ['nuts'] }} reviews={payload} onAdd={noop} onDecrement={noop} onOpenDish={noop} onViewPhoto={noop} onOpenAllergies={noop} onOpenReviews={noop} />
   );
-  assert.match(liveWave, /data-testid="voice-waveform"/);
-  assert.match(liveWave, /scaleY\(0\.85\)/);
+  assert.match(menuHtml, /Has something you avoid: Tree nuts/, 'a cashew dish is flagged for a table that avoids nuts');
+  assert.match(menuHtml, /Has something you avoid: Peanuts/, 'vangi bath (peanuts) is flagged too');
+  assert.match(menuHtml, /Contains/);
+  assert.match(menuHtml, /aria-label="Vegetarian"/);
 
-  const browserHtml = renderToStaticMarkup(
-    <WaiterMenuBrowser
-      menu={seedMenu}
-      orderLines={[
-        {
-          lineId: 'l1',
-          menuItemId: 'masala_dosa',
-          quantity: 2,
-          modifiers: [],
-          itemStatus: 'new',
-          changeMarker: 'none',
-        },
-      ]}
-      onAddDish={() => {}}
-      onDecrementDish={() => {}}
-    />
+  const kesari = dinerMenu.find((m) => m.id === 'kesari_bath')!;
+  const dishHtml = renderToStaticMarkup(
+    <MotionConfig reducedMotion="always">
+      <DishSheet dish={kesari} preferences={{ avoid: ['nuts'] }} reviews={payload} checkRequested={false} onClose={noop} onAdd={noop} onAllergyCheck={noop} />
+    </MotionConfig>
   );
-  assert.match(browserHtml, /aria-label="Search menu dishes"/);
-  assert.match(browserHtml, /2 in order/);
-  assert.match(browserHtml, /aria-label="Add one more Masala Dosa"/);
-  assert.match(browserHtml, /Unavailable/);
+  assert.match(dishHtml, /Allergy information/);
+  assert.match(dishHtml, /Ask staff to check with the cook/);
+  assert.match(dishHtml, /asafoetida/);
+  assert.match(dishHtml, /cashew/i);
+  assert.match(dishHtml, /What diners say/);
+  assert.match(dishHtml, /Sample reviews for the demo/);
+
+  const welcome = renderToStaticMarkup(<LanguageWelcome restaurant="Namma Darshini" tableNumber={4} busy={null} error={null} onPick={noop} />);
+  for (const word of ['Welcome', 'नमस्ते', 'ನಮಸ್ಕಾರ', 'வணக்கம்', 'నమస్కారం', 'നമസ്കാരം']) assert.ok(welcome.includes(word), word);
+
+  const order = {
+    ticket_id: 't1', order_code: 'SD-04-1234', table_number: 4, stage: 'preparing' as const, stage_index: 1, placed_at: new Date().toISOString(),
+    estimate_minutes: 8, note: 'less oil', has_feedback: false,
+    items: [{ id: 'i1', menu_item_id: 'idli', name: 'Idli', quantity: 2, modifiers: [], status: 'preparing' as const, unit_price: 40 }],
+  };
+  const orderHtml = renderToStaticMarkup(
+    <LangContext.Provider value="kn">
+      <OrderPanel cart={emptyCart} order={order} orderNote="" closed={false} placing={false} loyalty={null} feedbackSent={false}
+        onSetQty={noop} onNote={noop} onPlace={noop} onBrowse={noop} onBill={noop} onAskBill={noop} onFeedback={async () => {}} onLoyalty={async () => {}} onNewVisit={noop} />
+    </LangContext.Provider>
+  );
+  assert.match(orderHtml, /ತಯಾರಾಗುತ್ತಿದೆ/, 'the stage is in the table language');
+  assert.match(orderHtml, /~8/);
+  assert.match(orderHtml, /aria-current="step"/);
+  assert.match(orderHtml, /WhatsApp/);
+
+  const reviewsHtml = renderToStaticMarkup(
+    <MotionConfig reducedMotion="always">
+      <ReviewsSheet reviews={payload} menuById={new Map(dinerMenu.map((m) => [m.id, m]))} onClose={noop} />
+    </MotionConfig>
+  );
+  assert.match(reviewsHtml, /Sample reviews for the demo/);
+  assert.doesNotMatch(reviewsHtml, /From Google Maps/, 'samples are never labelled as Google reviews');
 });
