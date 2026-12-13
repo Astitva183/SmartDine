@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { SD_MOTION } from '../../design-system/tokens';
 import { dishPhotoUrl } from '../../data/dishPhotos';
@@ -28,6 +28,9 @@ interface DishPhotoProps {
 export function DishPhoto({ menuItemId, name, size = 'md', pop = false, muted = false, className = '' }: DishPhotoProps) {
   const src = dishPhotoUrl(menuItemId);
   const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
   const s = SIZE[size];
 
   return (

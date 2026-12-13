@@ -35,6 +35,8 @@ export class WisprStubProvider implements SpeechInputProvider {
 
   stopListening(): void {}
 
+  cancelListening(): void {}
+
   onTranscript(_callback: (result: SpeechTranscriptResult) => void): () => void {
     return () => {};
   }

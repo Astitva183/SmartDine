@@ -26,6 +26,7 @@ export interface SpeechInputProvider {
   isSupported(): boolean;
   startListening(languageHint: SttLanguageHint): Promise<void>;
   stopListening(): void;
+  cancelListening?(): void;
   onTranscript(callback: (result: SpeechTranscriptResult) => void): () => void;
   onError(callback: (error: SpeechError) => void): () => void;
   onProcessingChange?(callback: (isProcessing: boolean) => void): () => void;

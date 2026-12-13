@@ -44,7 +44,7 @@ export function OrderLineCard({
     !isCannotMake &&
     !menuItem.available &&
     line.itemStatus === 'new' &&
-    line.changeMarker === 'none';
+    (line.changeMarker === 'none' || line.changeMarker === 'new');
   const kitchen = isRemoved ? undefined : KITCHEN_STATUS[line.itemStatus];
   const hasProblem = isCannotMake || isDraftUnavailable;
 

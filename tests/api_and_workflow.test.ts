@@ -551,4 +551,43 @@ test('Repository & routes enforce UUID params, false-409 fix, status preservatio
     item_status: 'cannot_make',
   });
   assert.equal((await reqJson(app, 'POST', `/api/tickets/${ticket5.id}/ready-all`)).status, 409);
+
+  // Closing ticket5 succeeds, then further mutations return 409 TICKET_CLOSED (cannot reopen closed ticket)
+  assert.equal((await reqJson(app, 'POST', `/api/tickets/${ticket5.id}/close`)).status, 200);
+  const closedPatch = await reqJson(app, 'PATCH', `/api/tickets/${ticket5.id}`, {
+    items: [{ ...ticket5.items[0], item_status: 'new', is_changed: true }],
+  });
+  assert.equal(closedPatch.status, 409);
+  assert.equal(closedPatch.body.code, 'TICKET_CLOSED');
+
+  const closedItemPatch = await reqJson(
+    app,
+    'PATCH',
+    `/api/tickets/${ticket5.id}/items/${ticket5.items[0].id}`,
+    { item_status: 'ready' }
+  );
+  assert.equal(closedItemPatch.status, 409);
+  assert.equal(closedItemPatch.body.code, 'TICKET_CLOSED');
+
+  const closedReadyAll = await reqJson(app, 'POST', `/api/tickets/${ticket5.id}/ready-all`);
+  assert.equal(closedReadyAll.status, 409);
+  assert.equal(closedReadyAll.body.code, 'TICKET_CLOSED');
+
+  // Menu TTL cache invalidates immediately when availability is toggled
+  await reqJson(app, 'PATCH', '/api/menu/masala_dosa/availability', { available: false });
+  let menuAfterOff = await reqJson(app, 'GET', '/api/menu');
+  assert.equal(
+    (menuAfterOff.body.items as Array<{ id: string; available: boolean }>).find(
+      (i) => i.id === 'masala_dosa'
+    )?.available,
+    false
+  );
+  await reqJson(app, 'PATCH', '/api/menu/masala_dosa/availability', { available: true });
+  menuAfterOff = await reqJson(app, 'GET', '/api/menu');
+  assert.equal(
+    (menuAfterOff.body.items as Array<{ id: string; available: boolean }>).find(
+      (i) => i.id === 'masala_dosa'
+    )?.available,
+    true
+  );
 });

@@ -40,7 +40,7 @@ export function TypewriterText({
   const [done, setDone] = useState<boolean>(() => immediateFull);
 
   useEffect(() => {
-    if (immediateFull) {
+    if (immediateFull || text.length === 0) {
       setCount(text.length);
       setDone(true);
       return;

@@ -22,6 +22,7 @@ interface MicAndActionDockProps {
   sttProvider: SttProviderId;
   recordingSeconds: number;
   audioLevels?: number[];
+  subscribeAudioLevels?: (listener: (levels: number[]) => void) => () => void;
   onMicTap: () => void;
   onSubmitTypedText: (text: string) => void;
   canSend: boolean;
@@ -50,6 +51,7 @@ export function MicAndActionDock({
   sttProvider,
   recordingSeconds,
   audioLevels,
+  subscribeAudioLevels,
   onMicTap,
   onSubmitTypedText,
   canSend,
@@ -81,10 +83,21 @@ export function MicAndActionDock({
   const isListening = micState === 'listening';
   const isThinking = micState === 'thinking';
 
+  const [streamedLevels, setStreamedLevels] = useState<number[]>([]);
+  useEffect(() => {
+    if (!subscribeAudioLevels || !isListening) {
+      setStreamedLevels([]);
+      return;
+    }
+    return subscribeAudioLevels((nextLevels) => setStreamedLevels(nextLevels));
+  }, [subscribeAudioLevels, isListening]);
+
+  const effectiveAudioLevels = audioLevels ?? streamedLevels;
+
   // Average live level drives the breathing rings around the mic.
   const level =
-    isListening && audioLevels && audioLevels.length > 0
-      ? audioLevels.reduce((a, b) => a + b, 0) / audioLevels.length
+    isListening && effectiveAudioLevels.length > 0
+      ? effectiveAudioLevels.reduce((a, b) => a + b, 0) / effectiveAudioLevels.length
       : isListening
         ? 0.45
         : 0;
@@ -310,7 +323,7 @@ export function MicAndActionDock({
       </div>
 
       <div className="flex min-h-8 flex-col items-center justify-center gap-1" aria-live="polite">
-        <VoiceWaveform active={isListening} levels={audioLevels} />
+        <VoiceWaveform active={isListening} levels={effectiveAudioLevels} />
         <span className="text-center text-steel-3">{caption}</span>
       </div>
 

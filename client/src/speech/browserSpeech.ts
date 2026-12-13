@@ -58,6 +58,15 @@ export class BrowserSpeechProvider implements SpeechInputProvider {
   private recognition: BrowserSpeechRecognitionInstance | null = null;
   private capturedText = '';
   private hasErrored = false;
+  private cancelled = false;
+  private stopFallbackTimerId: ReturnType<typeof setTimeout> | null = null;
+
+  private clearStopFallbackTimer() {
+    if (this.stopFallbackTimerId !== null) {
+      globalThis.clearTimeout(this.stopFallbackTimerId);
+      this.stopFallbackTimerId = null;
+    }
+  }
 
   isSupported(): boolean {
     return getSpeechRecognitionCtor() !== null;
@@ -92,8 +101,10 @@ export class BrowserSpeechProvider implements SpeechInputProvider {
       return;
     }
 
+    this.cancelListening();
     this.capturedText = '';
     this.hasErrored = false;
+    this.cancelled = false;
 
     const recognition = new Ctor();
     recognition.lang = languageHint === 'unknown' ? 'en-IN' : languageHint;
@@ -102,6 +113,7 @@ export class BrowserSpeechProvider implements SpeechInputProvider {
     recognition.maxAlternatives = 1;
 
     recognition.onresult = (event) => {
+      if (this.cancelled) return;
       const parts: string[] = [];
       for (let i = 0; i < event.results.length; i += 1) {
         const result = event.results[i];
@@ -113,6 +125,8 @@ export class BrowserSpeechProvider implements SpeechInputProvider {
     };
 
     recognition.onerror = (event) => {
+      if (this.cancelled) return;
+      this.clearStopFallbackTimer();
       this.hasErrored = true;
       const errCode = event.error || 'unknown';
       const message =
@@ -135,6 +149,8 @@ export class BrowserSpeechProvider implements SpeechInputProvider {
     };
 
     recognition.onend = () => {
+      this.clearStopFallbackTimer();
+      if (this.cancelled || this.recognition !== recognition) return;
       const finalText = this.capturedText.trim();
       this.recognition = null;
       if (finalText) {
@@ -171,9 +187,31 @@ export class BrowserSpeechProvider implements SpeechInputProvider {
   stopListening(): void {
     const active = this.recognition;
     if (!active) return;
+    this.cancelled = false;
+    this.clearStopFallbackTimer();
+    this.stopFallbackTimerId = globalThis.setTimeout(() => {
+      this.stopFallbackTimerId = null;
+      if (this.cancelled || this.recognition !== active) return;
+      this.recognition = null;
+      const finalText = this.capturedText.trim();
+      if (finalText) {
+        this.emitTranscript({
+          transcript: finalText,
+          provider: 'browser',
+          languageCode: active.lang,
+        });
+      } else if (!this.hasErrored) {
+        this.emitError({
+          code: 'EMPTY_TRANSCRIPT',
+          message: 'No speech detected. Try again or use Type instead.',
+          canFallbackToBrowser: false,
+        });
+      }
+    }, 2_000);
     try {
       active.stop();
     } catch {
+      this.clearStopFallbackTimer();
       this.recognition = null;
       if (!this.hasErrored) {
         this.emitError({
@@ -185,15 +223,25 @@ export class BrowserSpeechProvider implements SpeechInputProvider {
     }
   }
 
-  destroy(): void {
-    if (this.recognition) {
+  cancelListening(): void {
+    this.cancelled = true;
+    this.clearStopFallbackTimer();
+    const active = this.recognition;
+    if (active) {
+      this.recognition = null;
+      active.onresult = null;
+      active.onerror = null;
+      active.onend = null;
       try {
-        this.recognition.abort();
+        active.abort();
       } catch {
         // Ignore
       }
-      this.recognition = null;
     }
+  }
+
+  destroy(): void {
+    this.cancelListening();
     this.transcriptListeners.clear();
     this.errorListeners.clear();
   }

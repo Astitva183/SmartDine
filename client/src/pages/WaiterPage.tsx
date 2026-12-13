@@ -232,12 +232,12 @@ export function WaiterPage() {
   const [sttProvider, setSttProvider] = useState<SttProviderId>('sarvam');
   const [languageHint, setLanguageHint] = useState<SttLanguageHint>('unknown');
   const [recordingSeconds, setRecordingSeconds] = useState<number>(0);
-  const [audioLevels, setAudioLevels] = useState<number[]>([]);
   const [canFallbackToBrowser, setCanFallbackToBrowser] = useState<boolean>(false);
   const [activeWaiterTab, setActiveWaiterTab] = useState<'order' | 'menu'>('order');
   const [justSentNotice, setJustSentNotice] = useState<{ id: string; text: string } | null>(null);
   const [sendPulse, setSendPulse] = useState<number>(0);
 
+  const mountedRef = useRef<boolean>(true);
   const justSentTimerRef = useRef<number | null>(null);
   const kitchenToastTimerRef = useRef<number | null>(null);
   const isParsingRef = useRef<boolean>(false);
@@ -248,6 +248,8 @@ export function WaiterPage() {
   const clarificationSessionsRef = useRef<Record<number, ClarificationSession>>({});
   const sarvamProviderRef = useRef<SarvamSpeechProvider | null>(null);
   const browserProviderRef = useRef<BrowserSpeechProvider | null>(null);
+  const audioLevelSubscribersRef = useRef<Set<(levels: number[]) => void>>(new Set());
+  const backdropLevelSubscribersRef = useRef<Set<(avg: number) => void>>(new Set());
   const menuRef = useRef<MenuItem[]>([]);
   const isMutedRef = useRef<boolean>(isMuted);
   isMutedRef.current = isMuted;
@@ -383,6 +385,7 @@ export function WaiterPage() {
   const [browserSttSupported, setBrowserSttSupported] = useState<boolean>(false);
 
   useEffect(() => {
+    mountedRef.current = true;
     const sarvam = new SarvamSpeechProvider();
     const browser = new BrowserSpeechProvider();
     sarvamProviderRef.current = sarvam;
@@ -397,7 +400,13 @@ export function WaiterPage() {
     const healthController = new AbortController();
     void fetchHealth(healthController.signal)
       .then((health) => {
-        if (healthController.signal.aborted || userChoseSttRef.current) return;
+        if (
+          healthController.signal.aborted ||
+          userChoseSttRef.current ||
+          micStateRef.current !== 'idle'
+        ) {
+          return;
+        }
         const serverCanUseSarvam = health.sttProvider === 'sarvam' && health.sarvamConfigured !== false;
         if (!serverCanUseSarvam && browserOk) {
           setSttProvider('browser');
@@ -408,12 +417,20 @@ export function WaiterPage() {
       });
 
     const unsubSarvamElapsed = sarvam.onElapsedSeconds((sec) => setRecordingSeconds(sec));
-    const unsubSarvamLevels = sarvam.onAudioLevels((levels) => setAudioLevels(levels));
+    const unsubSarvamLevels = sarvam.onAudioLevels((levels) => {
+      audioLevelSubscribersRef.current.forEach((cb) => cb(levels));
+      if (backdropLevelSubscribersRef.current.size > 0) {
+        const avg =
+          levels.length > 0 ? levels.reduce((a, b) => a + b, 0) / levels.length : 0;
+        backdropLevelSubscribersRef.current.forEach((cb) => cb(avg));
+      }
+    });
     const unsubSarvamProcessing = sarvam.onProcessingChange((processing) => {
       if (processing) setMicState('thinking');
     });
 
     const handleTranscript = (result: { transcript: string; provider: SttProviderId }) => {
+      if (!mountedRef.current) return;
       micPromptPendingRef.current = false;
       setActionError(null);
       setErrorDiagnostic(null);
@@ -430,6 +447,7 @@ export function WaiterPage() {
       originalErrorName?: string;
       diagnostic?: string;
     }) => {
+      if (!mountedRef.current) return;
       micPromptPendingRef.current = false;
       setMicState('error');
       setActionError(err.message);
@@ -445,6 +463,7 @@ export function WaiterPage() {
     const unsubBrowserErr = browser.onError(handleSpeechError);
 
     return () => {
+      mountedRef.current = false;
       healthController.abort();
       unsubSarvamElapsed();
       unsubSarvamLevels();
@@ -464,6 +483,20 @@ export function WaiterPage() {
       if (kitchenToastTimerRef.current) {
         window.clearTimeout(kitchenToastTimerRef.current);
       }
+    };
+  }, []);
+
+  const subscribeAudioLevels = useCallback((listener: (levels: number[]) => void) => {
+    audioLevelSubscribersRef.current.add(listener);
+    return () => {
+      audioLevelSubscribersRef.current.delete(listener);
+    };
+  }, []);
+
+  const subscribeBackdropLevel = useCallback((listener: (avg: number) => void) => {
+    backdropLevelSubscribersRef.current.add(listener);
+    return () => {
+      backdropLevelSubscribersRef.current.delete(listener);
     };
   }, []);
 
@@ -928,7 +961,12 @@ export function WaiterPage() {
       }
 
       if (micStateRef.current === 'listening') {
-        getActiveSpeechProvider()?.stopListening();
+        const provider = getActiveSpeechProvider();
+        if (provider?.cancelListening) {
+          provider.cancelListening();
+        } else {
+          provider?.stopListening();
+        }
       }
 
       const spokenTable = extractSpokenTableNumber(trimmed);
@@ -963,6 +1001,7 @@ export function WaiterPage() {
             item_status: l.itemStatus,
           })),
         });
+        if (!mountedRef.current) return;
         const hasQuestion = result.operations.some((op) => op.op === 'ask_question');
         if (hasQuestion) {
           clarificationSessionsRef.current[targetTableNum] = {
@@ -978,6 +1017,7 @@ export function WaiterPage() {
         const elapsedSec = Math.max(0.1, Number((result.processed_ms / 1000).toFixed(1)));
         applyParseResult(trimmed, result, elapsedSec, baseLinesSnapshot, targetTableNum);
       } catch (err) {
+        if (!mountedRef.current) return;
         setMicState('error');
         setCanFallbackToBrowser(false);
         setActionError(
@@ -999,7 +1039,11 @@ export function WaiterPage() {
     if (micState === 'listening') {
       if (micPromptPendingRef.current) {
         micPromptPendingRef.current = false;
-        provider.stopListening();
+        if (provider.cancelListening) {
+          provider.cancelListening();
+        } else {
+          provider.stopListening();
+        }
         setMicState(currentTable.question ? 'asking' : 'idle');
       } else {
         provider.stopListening();
@@ -1382,6 +1426,7 @@ export function WaiterPage() {
           item_status: l.itemStatus,
         })),
       });
+      if (!mountedRef.current) return;
 
       const hasAnotherQuestion = result.operations.some((op) => op.op === 'ask_question');
       if (hasAnotherQuestion) {
@@ -1403,6 +1448,7 @@ export function WaiterPage() {
         targetTableNum
       );
     } catch (err) {
+      if (!mountedRef.current) return;
       setMicState('error');
       setActionError(
         err instanceof Error ? err.message : 'Failed to reprocess clarified order.'
@@ -1630,8 +1676,12 @@ export function WaiterPage() {
   const unsupportedCount = currentTable.unsupportedModifiers?.length ?? 0;
   const activeLines = currentTable.lines.filter((l) => l.itemStatus !== 'removed');
   const visibleOrderLines = currentTable.lines.filter((l) => menuById.has(l.menuItemId));
-  const hasUnavailableDraftLines =
-    !isSentTicket && activeLines.some((l) => menuById.get(l.menuItemId)?.available === false);
+  const hasUnavailableDraftLines = activeLines.some(
+    (l) =>
+      l.itemStatus === 'new' &&
+      (l.changeMarker === 'none' || l.changeMarker === 'new') &&
+      menuById.get(l.menuItemId)?.available === false
+  );
   const orderTotal = activeLines.reduce((sum, l) => {
     const item = menuById.get(l.menuItemId);
     return sum + (item ? item.price * l.quantity : 0);
@@ -1682,11 +1732,7 @@ export function WaiterPage() {
       <AmbientAura tone="light" />
       <VoiceBackdrop
         mode={micState === 'listening' ? 'listening' : micState === 'thinking' ? 'thinking' : 'idle'}
-        level={
-          micState === 'listening' && audioLevels.length > 0
-            ? audioLevels.reduce((a, b) => a + b, 0) / audioLevels.length
-            : 0
-        }
+        subscribeLevel={subscribeBackdropLevel}
       />
       <div className="relative mx-auto flex min-h-screen w-full max-w-[440px] flex-col bg-steel/65 sm:bg-steel/90 sm:backdrop-blur-md sm:min-h-[calc(100vh-3rem)] sm:overflow-hidden sm:rounded-[36px] sm:shadow-lift sm:ring-1 sm:ring-steel-3">
         <TopBar
@@ -1694,11 +1740,21 @@ export function WaiterPage() {
           activeTable={activeTable}
           onSelectTable={(num) => {
             if (micStateRef.current === 'listening') {
-              getActiveSpeechProvider()?.stopListening();
+              const provider = getActiveSpeechProvider();
+              if (provider?.cancelListening) {
+                provider.cancelListening();
+              } else {
+                provider?.stopListening();
+              }
             }
             micPromptPendingRef.current = false;
             setModifierPickerLineId(null);
             setRevealedAlternatives({});
+            setActionError(null);
+            setErrorDiagnostic(null);
+            setCanFallbackToBrowser(false);
+            setPendingTranscript(null);
+            setPendingProvider(null);
             setActiveTable(num);
             setAlreadyStartedPrompt(null);
             setMicState(tables[num].question ? 'asking' : 'idle');
@@ -2025,7 +2081,7 @@ export function WaiterPage() {
           micState={micState}
           sttProvider={sttProvider}
           recordingSeconds={recordingSeconds}
-          audioLevels={audioLevels}
+          subscribeAudioLevels={subscribeAudioLevels}
           onMicTap={() => void handleMicTap()}
           onSubmitTypedText={processTranscript}
           canSend={canSend}

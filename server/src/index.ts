@@ -20,8 +20,12 @@ import { withTimeout } from './utils.js';
 
 const env = loadEnv();
 const app = express();
-app.use(cors());
+app.use(cors({ exposedHeaders: ['X-Server-Time'] }));
 app.use(express.json());
+app.use((_req, res, next) => {
+  res.setHeader('X-Server-Time', String(Date.now()));
+  next();
+});
 
 const supabaseConfigured = hasSupabaseServerConfig(env);
 const supabase = supabaseConfigured ? createSupabaseAdminClient(env) : null;

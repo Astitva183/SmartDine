@@ -7,6 +7,12 @@ import type {
 
 export const SARVAM_CLIENT_MAX_SECONDS = 29; // Safely within Sarvam REST API's 30s limit
 
+function monotonicNow(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+}
+
 function pickSupportedAudioMimeType(): string {
   if (typeof MediaRecorder === 'undefined') return '';
   const candidates = [
@@ -154,6 +160,7 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
   private isStopping = false;
   private isStarting = false;
   private startCancelled = false;
+  private uploadController: AbortController | null = null;
 
   isSupported(): boolean {
     return (
@@ -210,6 +217,7 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
   }
 
   private cleanupStreamAndTimers() {
+    this.isStopping = false;
     if (this.tickIntervalId !== null) {
       window.clearInterval(this.tickIntervalId);
       this.tickIntervalId = null;
@@ -270,7 +278,7 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
       const bins = new Uint8Array(analyser.frequencyBinCount);
       const bandCount = 9;
       this.levelTimerId = window.setInterval(() => {
-        if (!this.analyser) return;
+        if (!this.analyser || ctx.state === 'suspended') return;
         this.analyser.getByteFrequencyData(bins);
         const levels: number[] = [];
         const usableBins = Math.min(bins.length, 27);
@@ -462,7 +470,7 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
 
     recorder.onstop = () => {
       if (this.mediaRecorder !== recorder) return;
-      const elapsedMs = Date.now() - this.startedAtMs;
+      const elapsedMs = Math.max(0, monotonicNow() - this.startedAtMs);
       const recordedMime = recorder.mimeType || mimeType || 'audio/webm';
       const blob = new Blob(this.chunks, { type: recordedMime });
       this.cleanupStreamAndTimers();
@@ -470,7 +478,7 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
     };
 
     this.mediaRecorder = recorder;
-    this.startedAtMs = Date.now();
+    this.startedAtMs = monotonicNow();
     this.isStarting = false;
     this.emitElapsed(0);
 
@@ -492,7 +500,7 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
     this.tickIntervalId = window.setInterval(() => {
       const sec = Math.min(
         SARVAM_CLIENT_MAX_SECONDS,
-        Math.floor((Date.now() - this.startedAtMs) / 1000)
+        Math.floor(Math.max(0, monotonicNow() - this.startedAtMs) / 1000)
       );
       this.emitElapsed(sec);
     }, 250);
@@ -541,6 +549,7 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
     }
 
     this.emitProcessing(true);
+    let timedOut = false;
 
     try {
       const ext = mimeType.includes('mp4')
@@ -555,8 +564,13 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
       formData.append('language_code', this.currentLanguage);
 
       const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 30_000);
+      this.uploadController = controller;
+      const timeout = globalThis.setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, 30_000);
 
+      let rawText = '';
       let response: Response;
       try {
         response = await fetch('/api/stt', {
@@ -564,11 +578,13 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
           body: formData,
           signal: controller.signal,
         });
+        rawText = await response.text();
       } finally {
-        window.clearTimeout(timeout);
+        globalThis.clearTimeout(timeout);
+        if (this.uploadController === controller) {
+          this.uploadController = null;
+        }
       }
-
-      const rawText = await response.text();
       let payload: {
         transcript?: string;
         model?: string;
@@ -609,7 +625,11 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
         languageCode: payload.languageCode,
       });
     } catch (err) {
-      const isTimeout = err instanceof Error && err.name === 'AbortError';
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      if (isAbort && !timedOut) {
+        return;
+      }
+      const isTimeout = isAbort && timedOut;
       this.emitError({
         code: isTimeout ? 'NETWORK_TIMEOUT' : 'NETWORK_ERROR',
         message: isTimeout
@@ -624,9 +644,14 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
     }
   }
 
-  destroy(): void {
+  cancelListening(): void {
     this.startCancelled = true;
     this.isStarting = false;
+    this.isStopping = false;
+    if (this.uploadController) {
+      this.uploadController.abort();
+      this.uploadController = null;
+    }
     if (this.mediaRecorder) {
       this.mediaRecorder.ondataavailable = null;
       this.mediaRecorder.onerror = null;
@@ -640,6 +665,10 @@ export class SarvamSpeechProvider implements SpeechInputProvider {
       }
     }
     this.cleanupStreamAndTimers();
+  }
+
+  destroy(): void {
+    this.cancelListening();
     this.transcriptListeners.clear();
     this.errorListeners.clear();
     this.processingListeners.clear();

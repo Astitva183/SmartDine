@@ -22,6 +22,7 @@ import {
 import type { ServerEnv } from '../server/src/env.ts';
 import { SarvamSpeechProvider } from '../client/src/speech/sarvamSpeech.ts';
 import { BrowserSpeechProvider } from '../client/src/speech/browserSpeech.ts';
+import { fetchHealth, getServerNowMs } from '../client/src/lib/api.ts';
 
 const seedMenu = JSON.parse(
   fs.readFileSync(path.resolve('data/seed_menu.json'), 'utf-8')
@@ -440,6 +441,53 @@ test('SarvamSpeechProvider maps browser mic errors cleanly, handles non-JSON 502
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(recErrCode, 'RECORDER_ERROR');
     assert.equal(uploadCalls, 0, 'onerror() must detach recorder handlers before subsequent onstop');
+
+    // 6. cancelListening() stops recording without uploading & ignores backward Date.now() jumps
+    const origDateNow = Date.now;
+    let fakeDateNow = origDateNow();
+    Date.now = () => fakeDateNow;
+    let clockRec: { stop?: () => void; onstop?: () => void } | null = null;
+    try {
+      installEnv({
+        getUserMedia: async () => ({
+          getTracks: () => [{ stop() {}, onended: null }],
+          getAudioTracks: () => [{ stop() {}, onended: null }],
+        }),
+        mediaRecorderCtor: class CancelRec {
+          static isTypeSupported() { return true; }
+          state = 'inactive';
+          mimeType = 'audio/webm';
+          ondataavailable?: (e: { data: Blob }) => void;
+          onstop?: () => void;
+          onerror?: (e: unknown) => void;
+          start() {
+            this.state = 'recording';
+            this.ondataavailable?.({ data: new Blob([new Uint8Array(1024)], { type: 'audio/webm' }) });
+            clockRec = this;
+          }
+          stop() {
+            this.state = 'inactive';
+            this.onstop?.();
+          }
+        },
+        fetchImpl: (async () => {
+          uploadCalls += 1;
+          return new Response(JSON.stringify({ transcript: 'cancelled ghost' }), { status: 200 });
+        }) as typeof globalThis.fetch,
+      });
+
+      provider = new SarvamSpeechProvider();
+      let cancelErrs = 0;
+      provider.onError(() => { cancelErrs += 1; });
+      await provider.startListening('en-IN');
+      fakeDateNow -= 60_000; // Backward OS clock jump must not poison cancel/elapsed math
+      provider.cancelListening();
+      assert.equal(clockRec?.onstop, null);
+      assert.equal(cancelErrs, 0);
+      assert.equal(uploadCalls, 0, 'cancelListening() must never trigger /api/stt upload');
+    } finally {
+      Date.now = origDateNow;
+    }
   } finally {
     Object.defineProperty(globalThis, 'window', { configurable: true, value: origWindow });
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: origNavigator });
@@ -514,8 +562,106 @@ test('BrowserSpeechProvider emits EMPTY_TRANSCRIPT on silent onend and handles s
     await browser.startListening('en-IN');
     browser.stopListening();
     assert.deepEqual(errors.map((e) => e.code), ['EMPTY_TRANSCRIPT']);
+
+    // 4. cancelListening() aborts silently even if late onend fires afterward
+    errors.length = 0;
+    throwOnStop = false;
+    await browser.startListening('en-IN');
+    const savedEnd = lastInstance?.onend;
+    browser.cancelListening();
+    savedEnd?.();
+    assert.equal(errors.length, 0, 'cancelListening() must suppress late EMPTY_TRANSCRIPT errors');
+
+    // 5. Hanging stop() resolves via 2s fallback timer so UI cannot get stuck in listening
+    errors.length = 0;
+    class HangingRec extends MockSpeechRecognition {
+      override stop() {
+        // Deliberately never fires onend
+      }
+    }
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { SpeechRecognition: HangingRec },
+    });
+    const origSetTimeout = globalThis.setTimeout;
+    let scheduledFallback: (() => void) | null = null;
+    let scheduledMs = 0;
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+      scheduledFallback = fn;
+      scheduledMs = ms ?? 0;
+      return 999 as unknown as ReturnType<typeof setTimeout>;
+    }) as typeof globalThis.setTimeout;
+    try {
+      await browser.startListening('en-IN');
+      browser.stopListening();
+      assert.equal(scheduledMs, 2_000);
+      assert.ok(scheduledFallback);
+      (scheduledFallback as () => void)();
+      assert.deepEqual(errors.map((e) => e.code), ['EMPTY_TRANSCRIPT']);
+    } finally {
+      globalThis.setTimeout = origSetTimeout;
+    }
   } finally {
     Object.defineProperty(globalThis, 'window', { configurable: true, value: origWindow });
+  }
+});
+
+test('fetchHealth maps timeout abort errors cleanly and syncs server clock skew', async () => {
+  const origFetch = globalThis.fetch;
+  const origSetTimeout = globalThis.setTimeout;
+  const origClearTimeout = globalThis.clearTimeout;
+
+  try {
+    // 1. Server clock header >2s ahead adjusts getServerNowMs()
+    const skewedServerNow = Date.now() + 60_000;
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          restaurant: 'Namma Darshini',
+          demoMode: true,
+          sttProvider: 'sarvam',
+          supabaseConnected: true,
+          menuCount: 14,
+        }),
+        {
+          status: 200,
+          headers: { 'X-Server-Time': String(skewedServerNow) },
+        }
+      )) as typeof globalThis.fetch;
+
+    await fetchHealth();
+    assert.ok(
+      getServerNowMs() - Date.now() > 50_000,
+      'X-Server-Time >2s ahead should adjust estimated server clock'
+    );
+
+    // 2. Timeout abort inside fetchHealth surfaces readable message instead of raw AbortError
+    let abortCb: (() => void) | null = null;
+    globalThis.setTimeout = ((fn: () => void) => {
+      abortCb = fn;
+      return 123 as unknown as ReturnType<typeof setTimeout>;
+    }) as typeof globalThis.setTimeout;
+    globalThis.clearTimeout = (() => {}) as typeof globalThis.clearTimeout;
+    globalThis.fetch = (async (_url, init) => {
+      const sig = init?.signal as AbortSignal | undefined;
+      abortCb?.();
+      if (sig?.aborted) {
+        const abortErr = new Error('The user aborted a request');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      throw new Error('Expected abort');
+    }) as typeof globalThis.fetch;
+
+    await assert.rejects(
+      () => fetchHealth(),
+      (err: unknown) => err instanceof Error && /timed out/i.test(err.message)
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+    globalThis.setTimeout = origSetTimeout;
+    globalThis.clearTimeout = origClearTimeout;
   }
 });
 

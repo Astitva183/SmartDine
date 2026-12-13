@@ -378,17 +378,34 @@ const FONT_FOR = {
 
 export type VoiceBackdropMode = 'idle' | 'listening' | 'thinking';
 
-export function VoiceBackdrop({ mode, level = 0 }: { mode: VoiceBackdropMode; level?: number }) {
+export function VoiceBackdrop({
+  mode,
+  level = 0,
+  subscribeLevel,
+}: {
+  mode: VoiceBackdropMode;
+  level?: number;
+  subscribeLevel?: (listener: (avg: number) => void) => () => void;
+}) {
   const reduceMotion = Boolean(useReducedMotion());
   const live = useRef({ mode, level });
   live.current.mode = mode;
-  live.current.level = level;
+  if (!subscribeLevel) {
+    live.current.level = level;
+  }
+
+  useEffect(() => {
+    if (!subscribeLevel) return;
+    return subscribeLevel((avg) => {
+      live.current.level = avg;
+    });
+  }, [subscribeLevel]);
 
   const ref = useCanvasScene((ctx, getDpr) => {
     let w = 0;
     let h = 0;
     const origin = { x: 0, y: 0 };
-    let originCheckedAt = -1;
+    let disposed = false;
 
     const locateMic = () => {
       const el = document.querySelector('[data-mic-origin]');
@@ -415,7 +432,6 @@ export function VoiceBackdrop({ mode, level = 0 }: { mode: VoiceBackdropMode; le
     type Sprite = { img: HTMLCanvasElement; w: number; h: number };
     const COLORS = { ink: 'rgb(15, 42, 29)', turmeric: 'rgb(184, 122, 0)', leaf: 'rgb(30, 122, 70)' };
     let sprites: Record<keyof typeof COLORS, Sprite[]> = { ink: [], turmeric: [], leaf: [] };
-    let disposed = false;
     const buildSprites = () => {
       const scale = 2; // crisp when scaled up on glow and on retina screens
       const next = { ink: [], turmeric: [], leaf: [] } as typeof sprites;
@@ -446,6 +462,8 @@ export function VoiceBackdrop({ mode, level = 0 }: { mode: VoiceBackdropMode; le
     void document.fonts?.ready.then(() => {
       if (!disposed) buildSprites();
     });
+    const onScroll = () => locateMic();
+    window.addEventListener('scroll', onScroll, { passive: true });
 
     return {
       resize(nw, nh) {
@@ -469,15 +487,11 @@ export function VoiceBackdrop({ mode, level = 0 }: { mode: VoiceBackdropMode; le
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, w, h);
 
-        if (t - originCheckedAt > 0.4) {
-          locateMic();
-          originCheckedAt = t;
-        }
-
         const { mode: m, level: lv } = live.current;
         const maxR = Math.hypot(w, h);
         if (m !== lastMode) {
-          // React straight away when the mic opens or the order starts being read
+          // Re-measure mic button origin and react straight away on mode transitions
+          locateMic();
           nextRingAt = t;
           lastMode = m;
         }
@@ -549,6 +563,7 @@ export function VoiceBackdrop({ mode, level = 0 }: { mode: VoiceBackdropMode; le
       },
       dispose() {
         disposed = true;
+        window.removeEventListener('scroll', onScroll);
       },
     };
   }, !reduceMotion);

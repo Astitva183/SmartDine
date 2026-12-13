@@ -98,6 +98,27 @@ test('OrderLineCard renders accessible controls, badges, and Can\'t do / Unavail
   );
   assert.match(unavailDraftHtml, /Unavailable/);
   assert.match(unavailDraftHtml, /Marked unavailable by kitchen/);
+
+  const unavailPostSendNewHtml = renderToStaticMarkup(
+    <OrderLineCard
+      line={{
+        lineId: 'line-3',
+        menuItemId: 'tea',
+        quantity: 1,
+        modifiers: [],
+        itemStatus: 'new',
+        changeMarker: 'new',
+        changeNote: 'New item',
+      }}
+      menuItem={{ ...tea, available: false }}
+      onIncrement={() => {}}
+      onDecrement={() => {}}
+      onRemoveLine={() => {}}
+      onRemoveModifier={() => {}}
+      onOpenModifierPicker={() => {}}
+    />
+  );
+  assert.match(unavailPostSendNewHtml, /Unavailable/);
 });
 
 test('AlertBanners renders offline, error, menu broadcast, unavailable alternatives policy, and alreadyStarted dialog', () => {
@@ -286,6 +307,44 @@ test('TicketCard enforces dietary acknowledgement, Can\'t do button, and safe so
   assert.match(soleAckedRemovedHtml, /<button[^>]*disabled[^>]*>[\s\S]*Nothing left to cook/);
   assert.equal(/Acknowledge removal/.test(soleAckedRemovedHtml), false);
   assert.equal(/Ticket ready/i.test(soleAckedRemovedHtml), false, 'Acknowledged-removed ticket must not claim Ticket ready');
+
+  // Ready ticket created 25 mins ago freezes timer at updatedAtMs (2m) instead of turning pulsing red "Late"
+  const oldCreatedAtMs = Date.now() - 25 * 60_000;
+  const readyTicketHtml = renderToStaticMarkup(
+    <TicketCard
+      ticket={{
+        id: 't-ready-old',
+        tableNumber: 2,
+        waiterName: 'Karthik',
+        status: 'ready',
+        revision: 1,
+        createdAtMs: oldCreatedAtMs,
+        updatedAtMs: oldCreatedAtMs + 125_000,
+        hasUnacknowledgedChanges: false,
+        items: [
+          {
+            id: 'i-ready-1',
+            menuItemId: 'idli',
+            quantity: 2,
+            modifiers: [],
+            itemStatus: 'ready',
+            changeMarker: 'none',
+          },
+        ],
+      }}
+      nowMs={Date.now()}
+      menuById={menuById}
+      onUpdateItemStatus={() => {}}
+      onAcknowledgeRemoval={() => {}}
+      onMarkItemUnavailableForAll={() => {}}
+      onReadyAll={() => {}}
+      onCloseTicket={() => {}}
+      onPrintTicket={() => {}}
+    />
+  );
+  assert.match(readyTicketHtml, /02:05/);
+  assert.match(readyTicketHtml, /All ready/);
+  assert.equal(/Late|Getting long|animate-pulse/.test(readyTicketHtml), false);
 });
 
 test('PrintTicketModal excludes removed/cannot_make items and marks NEW, CHANGED, and DIETARY notes', () => {
