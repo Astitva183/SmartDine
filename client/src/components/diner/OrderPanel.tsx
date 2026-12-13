@@ -17,7 +17,7 @@ interface OrderPanelProps {
   feedbackSent: boolean;
   onSetQty: (lineId: string, qty: number) => void;
   onNote: (note: string) => void;
-  onPlace: () => void;
+  onPlace: (note?: string) => void;
   onBrowse: () => void;
   onViewPhoto?: (id: string) => void;
   onBill: () => void;
@@ -117,10 +117,7 @@ export function OrderPanel(props: OrderPanelProps) {
           <button
             type="button"
             disabled={props.placing}
-            onClick={() => {
-              if (note !== props.orderNote) props.onNote(note);
-              props.onPlace();
-            }}
+            onClick={() => props.onPlace(note)}
             className="mt-3 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-leaf text-lg font-bold text-paper shadow-lift disabled:opacity-60"
           >
             <ChefHat className="h-5 w-5" aria-hidden="true" />
@@ -254,7 +251,8 @@ function LoyaltyCard({ loyalty, onJoin }: { loyalty: LoyaltyStatus | null; onJoi
   const [name, setName] = useState('');
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
-  const valid = /^(\+?91)?[6-9]\d{9}$/.test(phone.replace(/[\s-]/g, ''));
+  const digits = phone.replace(/[\s()-]/g, '');
+  const valid = /^0?[6-9]\d{9}$/.test(digits) || /^\+[1-9]\d{7,14}$/.test(digits);
 
   if (loyalty) {
     return (

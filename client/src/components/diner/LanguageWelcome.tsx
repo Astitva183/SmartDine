@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { DINER_LANGUAGES, DINER_LANGUAGE_INFO, type DinerLanguage } from '@smartdine/shared';
 import { STRINGS, fill, timeGreeting } from '../../diner/i18n';
 import { SteelPlate } from '../ui/SteelPlate';
+import { LiveBackdrop } from '../ui/LiveBackdrop';
 
 /** Plates set along the bottom of the welcome wall: [dish, size, left %, bottom px, tilt] */
 const SPREAD: Array<[string, string, number, number, number, number]> = [
@@ -35,7 +36,8 @@ export function LanguageWelcome({
   const en = STRINGS.en;
 
   return (
-    <div className="kolam-wall relative isolate flex min-h-[100dvh] flex-col overflow-hidden text-chalk">
+    <div className="relative isolate flex min-h-[100dvh] flex-col overflow-hidden text-chalk">
+      <LiveBackdrop scene="welcome" />
       <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col px-6 pt-[max(1.25rem,env(safe-area-inset-top))]">
         <header className="flex items-center justify-between gap-4">
           <div>

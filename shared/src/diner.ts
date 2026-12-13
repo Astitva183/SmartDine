@@ -172,6 +172,11 @@ export interface AssistantReply {
   cart: CartSummary;
   preferences: DinerPreferences;
   provider: 'gemini' | 'rules';
+  /**
+   * The language the reply is in. With automatic language detection the assistant answers in
+   * the language the diner spoke, which can differ from the table's chosen language.
+   */
+  language?: DinerLanguage;
 }
 
 /** The order as the diner follows it. */
@@ -339,7 +344,9 @@ export const AssistantMessageSchema = z.object({
 });
 
 export const SpeechRequestSchema = z.object({
-  text: z.string().trim().min(1).max(600),
+  text: z.string().trim().min(1).max(1200),
+  /** Read it in this language instead of the table's (a reply given in another language) */
+  language: z.enum(DINER_LANGUAGES).optional(),
 });
 
 export const FeedbackSchema = z.object({

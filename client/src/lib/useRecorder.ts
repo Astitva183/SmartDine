@@ -26,6 +26,8 @@ export function useRecorder(onAudio: (blob: Blob) => void, onError: (message: st
   const [levels, setLevels] = useState<number[]>([]);
   const [seconds, setSeconds] = useState(0);
   const rec = useRef<{ recorder: MediaRecorder; stream: MediaStream; ctx: AudioContext | null; raf: number; timer: number; chunks: BlobPart[]; cancelled: boolean } | null>(null);
+  const startingRef = useRef(false);
+  const mountedRef = useRef(true);
   const onAudioRef = useRef(onAudio);
   const onErrorRef = useRef(onError);
   onAudioRef.current = onAudio;
@@ -39,9 +41,11 @@ export function useRecorder(onAudio: (blob: Blob) => void, onError: (message: st
     r.stream.getTracks().forEach((t) => t.stop());
     void r.ctx?.close().catch(() => undefined);
     rec.current = null;
-    setLevels([]);
-    setSeconds(0);
-    setState('idle');
+    if (mountedRef.current) {
+      setLevels([]);
+      setSeconds(0);
+      setState('idle');
+    }
   }, []);
 
   const stop = useCallback((cancel = false) => {
@@ -53,11 +57,14 @@ export function useRecorder(onAudio: (blob: Blob) => void, onError: (message: st
   }, [cleanup]);
 
   const start = useCallback(async () => {
-    if (!supported || rec.current) return;
+    if (!supported || rec.current || startingRef.current) return;
+    startingRef.current = true;
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     } catch (err) {
+      startingRef.current = false;
+      if (!mountedRef.current) return;
       const name = err instanceof Error ? err.name : '';
       onErrorRef.current(
         name === 'NotAllowedError'
@@ -68,8 +75,24 @@ export function useRecorder(onAudio: (blob: Blob) => void, onError: (message: st
       );
       return;
     }
+
+    if (!mountedRef.current) {
+      startingRef.current = false;
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+
     const mime = pickMime();
-    const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    let recorder: MediaRecorder;
+    try {
+      recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    } catch {
+      startingRef.current = false;
+      stream.getTracks().forEach((t) => t.stop());
+      onErrorRef.current('Voice recording is not supported in this browser. Type your question instead.');
+      return;
+    }
+
     const chunks: BlobPart[] = [];
     let ctx: AudioContext | null = null;
     let analyser: AnalyserNode | null = null;
@@ -83,7 +106,7 @@ export function useRecorder(onAudio: (blob: Blob) => void, onError: (message: st
     }
     const data = new Uint8Array(analyser?.frequencyBinCount ?? 0);
     const tick = () => {
-      if (analyser && rec.current) {
+      if (analyser && rec.current && mountedRef.current) {
         analyser.getByteFrequencyData(data);
         const bands = Array.from({ length: 9 }, (_, i) => {
           const v = data[Math.min(data.length - 1, 1 + i * 2)] / 255;
@@ -97,27 +120,46 @@ export function useRecorder(onAudio: (blob: Blob) => void, onError: (message: st
     rec.current = { recorder, stream, ctx, raf: 0, chunks, cancelled: false, timer: 0 };
     rec.current.timer = window.setInterval(() => {
       const s = Math.floor((Date.now() - startedAt) / 1000);
-      setSeconds(s);
+      if (mountedRef.current) setSeconds(s);
       if (s >= MAX_SECONDS) stop();
     }, 250);
     recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    recorder.onerror = () => {
+      cleanup();
+      if (mountedRef.current) {
+        onErrorRef.current('Recording stopped unexpectedly. Please try again.');
+      }
+    };
     recorder.onstop = () => {
       const cancelled = rec.current?.cancelled;
       const blob = new Blob(chunks, { type: recorder.mimeType || mime || 'audio/webm' });
       cleanup();
-      if (cancelled) return;
+      if (cancelled || !mountedRef.current) return;
       if (blob.size < 1200) {
         onErrorRef.current('That was too short to hear. Tap the mic, speak, then tap again.');
         return;
       }
       onAudioRef.current(blob);
     };
-    recorder.start(250);
-    setState('recording');
-    rec.current.raf = requestAnimationFrame(tick);
+    try {
+      recorder.start(250);
+      startingRef.current = false;
+      setState('recording');
+      rec.current.raf = requestAnimationFrame(tick);
+    } catch {
+      startingRef.current = false;
+      cleanup();
+      onErrorRef.current('Could not start microphone recording. Type your question instead.');
+    }
   }, [supported, cleanup, stop]);
 
-  useEffect(() => () => stop(true), [stop]);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      stop(true);
+    };
+  }, [stop]);
 
   return { state, levels, seconds, start, stop };
 }

@@ -33,6 +33,7 @@ export interface StoredMessage {
   intent: string | null;
   recommended: string[];
   via: 'text' | 'voice' | 'chip';
+  language?: DinerLanguage;
   created_at?: string;
 }
 
@@ -74,11 +75,13 @@ export function askAssistant(id: string, message: string, opts: { via?: 'text' |
   });
 }
 
-export function askAssistantByVoice(id: string, audio: Blob, speak: boolean) {
+/** auto: Sarvam detects the language (any of the six, or a mix) instead of assuming the table's. */
+export function askAssistantByVoice(id: string, audio: Blob, speak: boolean, auto = false) {
   const form = new FormData();
   const ext = audio.type.includes('mp4') ? 'm4a' : audio.type.includes('ogg') ? 'ogg' : 'webm';
   form.append('audio', audio, `diner.${ext}`);
   form.append('speak', String(speak));
+  form.append('auto', String(auto));
   return requestJson<AssistantReply>(`/api/sessions/${id}/assistant/voice`, {
     method: 'POST',
     body: form,
@@ -87,17 +90,39 @@ export function askAssistantByVoice(id: string, audio: Blob, speak: boolean) {
   });
 }
 
-export async function speak(id: string, text: string): Promise<Blob> {
-  const res = await fetch(`/api/sessions/${id}/speech`, json({ text }));
-  if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
-    throw new ApiError(body?.error ?? 'Speech is unavailable right now.', res.status, body?.code);
-  }
-  return res.blob();
+/** Start the conversation over. The cart, allergies and any order are kept. */
+export async function clearMessages(id: string) {
+  await requestJson<unknown>(`/api/sessions/${id}/messages`, { method: 'DELETE' });
 }
 
-export function placeOrder(id: string) {
-  return requestJson<{ order: OrderView; added_to_existing: boolean }>(`/api/sessions/${id}/order`, { method: 'POST' });
+export async function speak(id: string, text: string, language?: DinerLanguage): Promise<Blob> {
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), 15_000);
+  try {
+    const res = await fetch(`/api/sessions/${encodeURIComponent(id)}/speech`, {
+      ...json(language ? { text, language } : { text }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
+      throw new ApiError(body?.error ?? 'Speech is unavailable right now.', res.status, body?.code);
+    }
+    return await res.blob();
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new ApiError('Speech timed out.', 504, 'UPSTREAM_TIMEOUT');
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export function placeOrder(id: string, order_note?: string) {
+  return requestJson<{ order: OrderView; added_to_existing: boolean }>(
+    `/api/sessions/${encodeURIComponent(id)}/order`,
+    order_note !== undefined ? json({ order_note }) : { method: 'POST' }
+  );
 }
 
 export async function requestService(id: string, kind: ServiceRequestKind, note?: string) {

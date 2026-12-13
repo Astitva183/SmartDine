@@ -32,6 +32,7 @@ import { ReviewsSheet } from '../components/diner/ReviewsSheet';
 import { ServiceSheet } from '../components/diner/ServiceSheet';
 import { avoids, dishConflicts, rupees } from '../components/diner/DishBits';
 import { Sheet } from '../components/ui/Sheet';
+import { LiveBackdrop } from '../components/ui/LiveBackdrop';
 
 const RESTAURANT = 'Namma Darshini';
 const POLL_MS = 5000;
@@ -77,9 +78,20 @@ export function DinerPage() {
   const [loyalty, setLoyalty] = useState<LoyaltyStatus | null>(null);
   const [feedbackSent, setFeedbackSent] = useState(false);
   const [voiceReplies, setVoiceReplies] = useState(() => localStorage.getItem('smartdine.voiceReplies') !== 'off');
+  // On by default: Sarvam detects which language the diner spoke, even a mix, and the reply follows it
+  const [anyLanguage, setAnyLanguage] = useState(() => localStorage.getItem('smartdine.anyLanguage') !== 'off');
+  const [clearing, setClearing] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+  const speechSeqRef = useRef(0);
   const toastTimer = useRef<number | null>(null);
+  const viewRef = useRef<SessionView | null>(null);
+  const viewEpochRef = useRef(0);
+  const pendingMutationsRef = useRef(0);
+  const cartChainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const thinkingRef = useRef(false);
+  viewRef.current = view;
 
   const session = view?.session ?? null;
   const lang: DinerLanguage = session?.language ?? 'en';
@@ -95,6 +107,10 @@ export function DinerPage() {
     setToast({ text, tone });
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 2800);
+  }, []);
+
+  useEffect(() => () => {
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
   }, []);
 
   useEffect(() => {
@@ -131,7 +147,7 @@ export function DinerPage() {
             if (v.session.status !== 'closed') {
               setView(v);
               const history = await api.fetchMessages(stored).catch(() => []);
-              setMessages(history.map((m) => ({ id: mid(), role: m.role, text: m.content, via: m.via })));
+              setMessages(history.map((m) => ({ id: mid(), role: m.role, text: m.content, via: m.via, lang: m.language })));
               setTab(v.order && !v.cart.item_count ? 'order' : 'ask');
               setPhase('ready');
               return;
@@ -152,26 +168,45 @@ export function DinerPage() {
   /* ------------------------------ speech ------------------------------ */
 
   const stopSpeech = useCallback(() => {
+    speechSeqRef.current += 1;
     audioRef.current?.pause();
     audioRef.current = null;
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
     setSpeakingId(null);
   }, []);
 
   const playSpeech = useCallback(
-    async (id: string, text: string, sessionId: string) => {
+    async (id: string, text: string, sessionId: string, language?: DinerLanguage) => {
       stopSpeech();
+      const seq = speechSeqRef.current;
       setSpeakingId(id);
+      let url: string | null = null;
       try {
-        const blob = await api.speak(sessionId, text);
-        const url = URL.createObjectURL(blob);
+        const blob = await api.speak(sessionId, text.slice(0, 1200), language);
+        if (seq !== speechSeqRef.current) return;
+        url = URL.createObjectURL(blob);
+        audioUrlRef.current = url;
         const audio = new Audio(url);
         audioRef.current = audio;
-        audio.onended = () => {
-          URL.revokeObjectURL(url);
+        const done = () => {
+          if (audioUrlRef.current === url) {
+            URL.revokeObjectURL(url!);
+            audioUrlRef.current = null;
+          }
+          if (audioRef.current === audio) audioRef.current = null;
           setSpeakingId((s) => (s === id ? null : s));
         };
+        audio.onended = done;
+        audio.onerror = done;
         await audio.play();
       } catch {
+        if (url && audioUrlRef.current === url) {
+          URL.revokeObjectURL(url);
+          audioUrlRef.current = null;
+        }
         setSpeakingId((s) => (s === id ? null : s));
       }
     },
@@ -208,7 +243,7 @@ export function DinerPage() {
       const history = started.joined ? await api.fetchMessages(started.session.id).catch(() => []) : [];
       const greetId = mid();
       setMessages([
-        ...history.map((m) => ({ id: mid(), role: m.role, text: m.content, via: m.via })),
+        ...history.map((m) => ({ id: mid(), role: m.role, text: m.content, via: m.via, lang: m.language })),
         { id: greetId, role: 'assistant', text: started.greeting },
       ]);
       setTab(started.order && !started.cart.item_count ? 'order' : 'ask');
@@ -227,9 +262,11 @@ export function DinerPage() {
     if (phase !== 'ready' || !session) return;
     const id = session.id;
     const tick = async () => {
-      if (document.visibilityState !== 'visible') return;
+      if (document.visibilityState !== 'visible' || pendingMutationsRef.current > 0) return;
+      const epoch = viewEpochRef.current;
       try {
         const v = await api.getSession(id);
+        if (epoch !== viewEpochRef.current || pendingMutationsRef.current > 0) return;
         setView((prev) => (prev && prev.session.id === id ? v : prev));
       } catch {
         // A missed poll is fine; the next one catches up
@@ -239,7 +276,25 @@ export function DinerPage() {
     return () => window.clearInterval(timer);
   }, [phase, session?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const runSessionMutation = useCallback(async <T,>(fn: () => Promise<T>): Promise<T> => {
+    viewEpochRef.current += 1;
+    pendingMutationsRef.current += 1;
+    try {
+      return await fn();
+    } finally {
+      viewEpochRef.current += 1;
+      pendingMutationsRef.current = Math.max(0, pendingMutationsRef.current - 1);
+    }
+  }, []);
+
+  const enqueueCartOp = useCallback(<T,>(fn: () => Promise<T>): Promise<T> => {
+    const next = cartChainRef.current.then(fn, fn);
+    cartChainRef.current = next.catch(() => undefined);
+    return next;
+  }, []);
+
   const applyReply = useCallback((reply: AssistantReply) => {
+    viewEpochRef.current += 1;
     setView((prev) => (prev ? { ...prev, cart: reply.cart, session: { ...prev.session, preferences: reply.preferences, cart: reply.cart.lines } } : prev));
     if (reply.service_request) {
       setRequests((r) => ({ ...r, [reply.service_request!.kind]: Date.now() }));
@@ -249,39 +304,61 @@ export function DinerPage() {
 
   const finishTurn = (reply: AssistantReply, sessionId: string) => {
     const id = mid();
-    setMessages((m) => [...m, { id, role: 'assistant', text: reply.reply, reply }]);
+    const other = reply.language && reply.language !== lang ? reply.language : undefined;
+    setMessages((m) => [...m, { id, role: 'assistant', text: reply.reply, reply, lang: other }]);
     applyReply(reply);
-    if (voiceReplies) void playSpeech(id, reply.reply, sessionId);
+    if (voiceReplies) void playSpeech(id, reply.reply, sessionId, other);
   };
 
   const send = async (text: string, via: 'text' | 'chip') => {
-    if (!session || thinking) return;
+    if (!session || thinkingRef.current) return;
     stopSpeech();
     setMessages((m) => [...m, { id: mid(), role: 'diner', text, via }]);
+    thinkingRef.current = true;
     setThinking(true);
     try {
-      finishTurn(await api.askAssistant(session.id, text, { via }), session.id);
+      const reply = await runSessionMutation(() => api.askAssistant(session.id, text, { via }));
+      finishTurn(reply, session.id);
     } catch (err) {
       setMessages((m) => [...m, { id: mid(), role: 'assistant', text: errorText(err), error: true }]);
     } finally {
+      thinkingRef.current = false;
       setThinking(false);
     }
   };
 
   const sendVoice = async (audio: Blob) => {
-    if (!session) return;
+    if (!session || thinkingRef.current) return;
     stopSpeech();
     const pending = mid();
     setMessages((m) => [...m, { id: pending, role: 'diner', text: '…', via: 'voice' }]);
+    thinkingRef.current = true;
     setThinking(true);
     try {
-      const reply = await api.askAssistantByVoice(session.id, audio, false);
-      setMessages((m) => m.map((x) => (x.id === pending ? { ...x, text: reply.heard || '…' } : x)));
+      const reply = await runSessionMutation(() => api.askAssistantByVoice(session.id, audio, false, anyLanguage));
+      const other = reply.language && reply.language !== lang ? reply.language : undefined;
+      setMessages((m) => m.map((x) => (x.id === pending ? { ...x, text: reply.heard || '…', lang: other } : x)));
       finishTurn(reply, session.id);
     } catch (err) {
       setMessages((m) => [...m.filter((x) => x.id !== pending), { id: mid(), role: 'assistant', text: errorText(err), error: true }]);
     } finally {
+      thinkingRef.current = false;
       setThinking(false);
+    }
+  };
+
+  /** The diner starts the chat over: the welcome card comes back, the cart and allergies stay. */
+  const clearChat = async () => {
+    if (!session || thinkingRef.current) return;
+    stopSpeech();
+    setClearing(true);
+    try {
+      await api.clearMessages(session.id);
+      setMessages([]);
+    } catch (err) {
+      showToast(errorText(err), 'bad');
+    } finally {
+      setClearing(false);
     }
   };
 
@@ -305,7 +382,13 @@ export function DinerPage() {
   const commitAdd = async (id: string, quantity = 1, modifiers: string[] = []) => {
     if (!session) return;
     try {
-      setView(await api.addToCart(session.id, id, quantity, modifiers));
+      await enqueueCartOp(() =>
+        runSessionMutation(async () => {
+          const next = await api.addToCart(session.id, id, quantity, modifiers);
+          viewRef.current = next;
+          setView(next);
+        })
+      );
       showToast(`${t.added}: ${quantity > 1 ? `${quantity} × ` : ''}${menuById.get(id)?.name ?? ''}`);
     } catch (err) {
       showToast(errorText(err), 'bad');
@@ -313,37 +396,64 @@ export function DinerPage() {
   };
 
   const setQty = async (lineId: string, qty: number) => {
-    if (!session || !view) return;
-    const lines = view.cart.lines
-      .map((l) => ({ line_id: l.line_id, menu_item_id: l.menu_item_id, quantity: l.line_id === lineId ? qty : l.quantity, modifiers: l.modifiers }))
-      .filter((l) => l.quantity > 0);
+    if (!session || !viewRef.current) return;
     try {
-      setView(await api.replaceCart(session.id, lines));
+      await enqueueCartOp(() =>
+        runSessionMutation(async () => {
+          const current = viewRef.current;
+          if (!current) return;
+          const lines = current.cart.lines
+            .map((l) => ({ line_id: l.line_id, menu_item_id: l.menu_item_id, quantity: l.line_id === lineId ? qty : l.quantity, modifiers: l.modifiers }))
+            .filter((l) => l.quantity > 0);
+          const next = await api.replaceCart(session.id, lines);
+          viewRef.current = next;
+          setView(next);
+        })
+      );
     } catch (err) {
       showToast(errorText(err), 'bad');
     }
   };
 
   const decrement = (menuItemId: string) => {
-    const line = [...(view?.cart.lines ?? [])].reverse().find((l) => l.menu_item_id === menuItemId);
+    const line = [...(viewRef.current?.cart.lines ?? [])].reverse().find((l) => l.menu_item_id === menuItemId);
     if (line) void setQty(line.line_id, line.quantity - 1);
   };
 
   const saveNote = async (note: string) => {
     if (!session) return;
     try {
-      setView(await api.updateSession(session.id, { order_note: note }));
+      await enqueueCartOp(() =>
+        runSessionMutation(async () => {
+          const next = await api.updateSession(session.id, { order_note: note });
+          viewRef.current = next;
+          setView(next);
+        })
+      );
     } catch (err) {
       showToast(errorText(err), 'bad');
     }
   };
 
-  const place = async () => {
+  const place = async (noteOverride?: string) => {
     if (!session || placing) return;
     setPlacing(true);
     try {
-      await api.placeOrder(session.id);
-      setView(await api.getSession(session.id));
+      await enqueueCartOp(() =>
+        runSessionMutation(async () => {
+          const placed = await api.placeOrder(session.id, noteOverride);
+          setView((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  session: { ...prev.session, status: 'ordered', cart: [], order_note: '', ticket_id: placed.order.ticket_id },
+                  cart: { lines: [], item_count: 0, subtotal: 0 },
+                  order: placed.order,
+                }
+              : prev
+          );
+        })
+      );
       setTab('order');
       showToast(t.orderSent);
       setMessages((m) => [...m, { id: mid(), role: 'assistant', text: t.orderSent }]);
@@ -374,7 +484,8 @@ export function DinerPage() {
     if (!session) return;
     setSavingPrefs(true);
     try {
-      setView(await api.updateSession(session.id, { preferences: { ...p } }));
+      const next = await runSessionMutation(() => api.updateSession(session.id, { preferences: { ...p } }));
+      setView(next);
       setSheet(null);
     } catch (err) {
       showToast(errorText(err), 'bad');
@@ -397,7 +508,8 @@ export function DinerPage() {
     if (!session) return;
     setSheet(null);
     try {
-      setView(await api.updateSession(session.id, { language }));
+      const next = await runSessionMutation(() => api.updateSession(session.id, { language }));
+      setView(next);
     } catch (err) {
       showToast(errorText(err), 'bad');
     }
@@ -457,8 +569,16 @@ export function DinerPage() {
 
   return (
     <LangContext.Provider value={lang}>
-      <div className="table-canvas min-h-[100dvh] pb-[calc(5rem+env(safe-area-inset-bottom))]" lang={lang}>
-        <header className="kolam-wall sticky top-0 z-30 pt-[env(safe-area-inset-top)] text-chalk shadow-[0_8px_24px_-14px_rgba(15,42,29,0.7)]">
+      <div className="relative isolate min-h-[100dvh] pb-[calc(5rem+env(safe-area-inset-bottom))]" lang={lang}>
+        {/* Each tab has its own wall: sound rings to talk, steel plates for the menu, ticket rows for the order */}
+        <LiveBackdrop scene={tab} />
+        {/* Coming in from the language board: the header drops in, the tabs rise from the bottom */}
+        <motion.header
+          initial={{ y: -80, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          transition={{ type: 'spring', stiffness: 240, damping: 26 }}
+          className="kolam-wall sticky top-0 z-30 pt-[env(safe-area-inset-top)] text-chalk shadow-[0_8px_24px_-14px_rgba(15,42,29,0.7)]"
+        >
           <div className="mx-auto flex h-16 max-w-xl items-center gap-2 px-4">
             <div className="min-w-0 flex-1">
               <p className="font-wide truncate text-lg leading-tight font-bold">{RESTAURANT}</p>
@@ -473,7 +593,7 @@ export function DinerPage() {
               <span className="hidden min-[400px]:inline">{t.callStaff}</span>
             </button>
           </div>
-        </header>
+        </motion.header>
 
         <AnimatePresence>
           {toast && (
@@ -491,7 +611,14 @@ export function DinerPage() {
           )}
         </AnimatePresence>
 
-        <main className={`mx-auto max-w-xl ${tab === 'ask' ? 'pb-36' : ''}`}>
+        <motion.main
+          key={tab}
+          // Opacity only: a transform here would pin the fixed mic bar to this box while it runs
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          className={`mx-auto max-w-xl ${tab === 'ask' ? 'pb-36' : ''}`}
+        >
           {tab === 'ask' && (
             <AssistantPanel
               tableNumber={table}
@@ -518,8 +645,17 @@ export function DinerPage() {
               onVoiceError={(msg) => showToast(msg, 'bad')}
               onAdd={(id) => add(id)}
               onOpenDish={setDishId}
-              onPlaceOrder={place}
-              onReplay={(m) => (speakingId === m.id ? stopSpeech() : void playSpeech(m.id, m.text, session.id))}
+              onPlaceOrder={() => void place()}
+              onReplay={(m) => (speakingId === m.id ? stopSpeech() : void playSpeech(m.id, m.text, session.id, m.lang))}
+              anyLanguage={anyLanguage}
+              onToggleAnyLanguage={() =>
+                setAnyLanguage((v) => {
+                  localStorage.setItem('smartdine.anyLanguage', v ? 'off' : 'on');
+                  return !v;
+                })
+              }
+              clearing={clearing}
+              onClearChat={clearChat}
               onEditPreferences={() => setSheet('allergies')}
             />
           )}
@@ -573,7 +709,7 @@ export function DinerPage() {
               onNewVisit={newVisit}
             />
           )}
-        </main>
+        </motion.main>
 
         {tab === 'menu' && cart.item_count > 0 && (
           <div className="fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 px-3">
@@ -587,7 +723,13 @@ export function DinerPage() {
           </div>
         )}
 
-        <nav aria-label="Sections" className="glass-bar fixed inset-x-0 bottom-0 z-30 pb-[env(safe-area-inset-bottom)]">
+        <motion.nav
+          aria-label="Sections"
+          initial={{ y: 90 }}
+          animate={{ y: 0 }}
+          transition={{ type: 'spring', stiffness: 240, damping: 26, delay: 0.12 }}
+          className="glass-bar fixed inset-x-0 bottom-0 z-30 pb-[env(safe-area-inset-bottom)]"
+        >
           <ul className="mx-auto grid h-[4.25rem] max-w-xl grid-cols-3 px-2">
             {tabs.map(({ id, label, Icon, badge }) => (
               <li key={id} className="flex">
@@ -611,7 +753,7 @@ export function DinerPage() {
               </li>
             ))}
           </ul>
-        </nav>
+        </motion.nav>
 
         <AnimatePresence>
           {dish && (

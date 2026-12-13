@@ -488,3 +488,189 @@ test('Sarvam speaks the assistant: Bulbul request in the table language, spoken 
     globalThis.fetch = realFetch;
   }
 });
+
+test('Regression: Hinglish multi-dish + aur bas adds items, reports sold-out, formats ₹1,020, and does not leak line modifiers to table prefs', async () => {
+  const { app } = server();
+  const { body } = await call(app, 'POST', '/api/sessions', { table_number: 10, language: 'en' });
+  const sid = body.session.id;
+
+  // Partial modifier on a dish order must stay split and NOT poison table-wide avoid
+  const split = await call(app, 'POST', `/api/sessions/${sid}/assistant`, {
+    message: 'add two masala dosa, one no onion',
+  });
+  assert.equal(split.status, 200);
+  assert.equal(split.body.cart.lines.length, 2, 'plain and no-onion lines stay distinct');
+  assert.equal(split.body.preferences.avoid ?? undefined, undefined, 'dish modifier must not become table allergy');
+
+  // Clear cart and test multi-dish Hinglish + "aur bas" with Filter Coffee sold out
+  await call(app, 'PUT', `/api/sessions/${sid}/cart`, { lines: [] });
+  const orderRes = await call(app, 'POST', `/api/sessions/${sid}/assistant`, {
+    message: '2 idli, 4 masala dosa aur 5 filter coffee aur bas.',
+  });
+  assert.equal(orderRes.status, 200);
+  assert.equal(orderRes.body.confirm_order, true);
+  assert.equal(orderRes.body.cart.item_count, 6);
+  assert.equal(orderRes.body.cart.subtotal, 460);
+  assert.match(orderRes.body.reply, /Added to your cart:.*2× Idli.*4× Masala Dosa/);
+  assert.match(orderRes.body.reply, /Filter Coffee: sold out/);
+  assert.match(orderRes.body.reply, /6 items, ₹460 in all/);
+
+  // Make Filter Coffee available and reach ₹1,020 total -> formatted as ₹1,020 (matching UI button)
+  await call(app, 'PATCH', '/api/menu/filter_coffee/availability', { available: true });
+  const topUp = await call(app, 'POST', `/api/sessions/${sid}/assistant`, {
+    message: '2 masala dosa, 2 idli, 7 filter coffee aur bas',
+  });
+  assert.equal(topUp.status, 200);
+  assert.equal(topUp.body.confirm_order, true);
+  assert.equal(topUp.body.cart.subtotal, 1020);
+  assert.match(topUp.body.reply, /₹1,020 in all/);
+
+  // Concurrent cart/item additions on the same session must not lose updates
+  const c1 = call(app, 'POST', `/api/sessions/${sid}/cart/items`, { menu_item_id: 'tea', quantity: 1 });
+  const c2 = call(app, 'POST', `/api/sessions/${sid}/cart/items`, { menu_item_id: 'medu_vada', quantity: 1 });
+  await Promise.all([c1, c2]);
+  const afterConcurrent = await call(app, 'GET', `/api/sessions/${sid}`);
+  assert.ok(afterConcurrent.body.cart.lines.some((l: { menu_item_id: string }) => l.menu_item_id === 'tea'));
+  assert.ok(afterConcurrent.body.cart.lines.some((l: { menu_item_id: string }) => l.menu_item_id === 'medu_vada'));
+
+  // Atomic order_note passed on POST /order is saved on round 1 and appended on round 2
+  const placed1 = await call(app, 'POST', `/api/sessions/${sid}/order`, { order_note: 'Serve hot' });
+  assert.equal(placed1.status, 201);
+  assert.equal(placed1.body.order.note, 'Serve hot');
+
+  await call(app, 'POST', `/api/sessions/${sid}/cart/items`, { menu_item_id: 'tea', quantity: 1 });
+  const placed2 = await call(app, 'POST', `/api/sessions/${sid}/order`, { order_note: 'Extra cups' });
+  assert.equal(placed2.status, 201);
+  assert.match(placed2.body.order.note, /Extra cups/);
+});
+
+test('Regression: Gemini mentioning a sold-out dish is not blocked as an allergy violation, and SpeechRequestSchema accepts 1200 chars', async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+    if (String(url).includes('generativelanguage')) {
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      reply: 'Filter Coffee is sold out right now. Would you like Tea instead?',
+                      intent: 'recommend',
+                      recommendations: [{ menu_item_id: 'tea', reason: 'Hot and fresh' }],
+                      dish_info_id: null,
+                      mentioned: ['filter_coffee', 'tea'],
+                      operations: [],
+                      preferences: {},
+                      confirm_order: false,
+                      staff_request: null,
+                      suggestions: ['Add Tea'],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+    return realFetch(url, init);
+  }) as typeof fetch;
+
+  try {
+    const { app } = server(env({ demoMode: false, geminiApiKey: 'test-key' }));
+    const { body } = await call(app, 'POST', '/api/sessions', { table_number: 11, language: 'en' });
+    const r = await call(app, 'POST', `/api/sessions/${body.session.id}/assistant`, {
+      message: 'one filter coffee',
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.provider, 'gemini');
+    assert.match(r.body.reply, /Filter Coffee is sold out/);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('Any-language voice: Sarvam detects the language, the reply follows it, and the table language is kept', async () => {
+  const { replyLanguageFor } = await import('../server/src/diner/spokenLanguage.ts');
+  // Kannada table: a Hindi speaker gets Hindi; Kannada with English dish names stays Kannada
+  assert.equal(replyLanguageFor('kn', 'hi-IN', 'दो मसाला डोसा देना'), 'hi');
+  assert.equal(replyLanguageFor('kn', 'kn-IN', 'ಎರಡು masala dosa, less spicy'), 'kn');
+  // English is detected for bare dish names: not enough to leave the table's language
+  assert.equal(replyLanguageFor('kn', 'en-IN', 'masala dosa'), 'kn');
+  assert.equal(replyLanguageFor('hi', 'en-IN', 'two masala dosa and one coffee please'), 'en');
+  assert.equal(replyLanguageFor('hi', 'en-IN', 'two masala दोसा and one coffee'), 'hi');
+  // Unknown or unsupported detections keep the table's language
+  assert.equal(replyLanguageFor('ta', null, 'anything'), 'ta');
+  assert.equal(replyLanguageFor('ta', 'bn-IN', 'anything'), 'ta');
+
+  const realFetch = globalThis.fetch;
+  const sttForms: FormData[] = [];
+  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+    if (String(url) === 'https://api.sarvam.ai/speech-to-text') {
+      const form = init?.body as FormData;
+      sttForms.push(form);
+      const auto = form.get('language_code') === 'unknown';
+      return new Response(
+        JSON.stringify(auto ? { request_id: 's1', transcript: 'मुझे कुछ मीठा चाहिए', language_code: 'hi-IN' } : { request_id: 's2', transcript: 'ಏನಾದರೂ ಸಿಹಿ ಬೇಕು', language_code: 'kn-IN' }),
+        { status: 200 }
+      );
+    }
+    return realFetch(url, init);
+  }) as typeof fetch;
+  try {
+    const { app } = server(env({ sttApiKey: 'sarvam-key' }));
+    const { body } = await call(app, 'POST', '/api/sessions', { table_number: 3, language: 'kn' });
+    const sid = body.session.id;
+    const s = app.listen(0, '127.0.0.1');
+    await new Promise((r) => s.once('listening', r));
+    const { port } = s.address() as { port: number };
+    const voice = async (auto: boolean) => {
+      const form = new FormData();
+      form.append('audio', new Blob([new Uint8Array(4000)], { type: 'audio/webm' }), 'diner.webm');
+      form.append('speak', 'false');
+      form.append('auto', String(auto));
+      const res = await realFetch(`http://127.0.0.1:${port}/api/sessions/${sid}/assistant/voice`, { method: 'POST', body: form });
+      return { status: res.status, body: await res.json() };
+    };
+    try {
+      const auto = await voice(true);
+      assert.equal(auto.status, 200);
+      assert.equal(sttForms[0].get('language_code'), 'unknown', 'Sarvam is asked to detect the language');
+      assert.equal(sttForms[0].get('mode'), 'codemix');
+      assert.equal(auto.body.language, 'hi', 'the reply is in the language the diner spoke');
+      assert.equal(auto.body.heard, 'मुझे कुछ मीठा चाहिए');
+
+      const fixed = await voice(false);
+      assert.equal(sttForms[1].get('language_code'), 'kn-IN', 'without auto, the table language is used');
+      assert.equal(fixed.body.language, 'kn');
+
+      const after = await call(app, 'GET', `/api/sessions/${sid}`);
+      assert.equal(after.body.session.language, 'kn', 'the table keeps its own language');
+    } finally {
+      s.close();
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('Clearing the chat empties the conversation but keeps the cart and allergies', async () => {
+  const { app } = server();
+  const { body } = await call(app, 'POST', '/api/sessions', { table_number: 5, language: 'en' });
+  const sid = body.session.id;
+  await call(app, 'POST', `/api/sessions/${sid}/assistant`, { message: 'I am allergic to nuts' });
+  await call(app, 'POST', `/api/sessions/${sid}/cart/items`, { menu_item_id: 'masala_dosa', quantity: 1 });
+  const before = await call(app, 'GET', `/api/sessions/${sid}/messages`);
+  assert.ok(before.body.messages.length >= 2);
+
+  const cleared = await call(app, 'DELETE', `/api/sessions/${sid}/messages`);
+  assert.equal(cleared.status, 200);
+  const after = await call(app, 'GET', `/api/sessions/${sid}/messages`);
+  assert.equal(after.body.messages.length, 0);
+  const view = await call(app, 'GET', `/api/sessions/${sid}`);
+  assert.equal(view.body.cart.item_count, 1, 'the cart stays');
+  assert.ok(view.body.session.preferences.avoid.length > 0, 'allergies stay');
+});

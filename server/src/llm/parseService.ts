@@ -70,15 +70,21 @@ export function moveFoodModifiersOffDrinks(
         });
       }
     } else {
-      operations.push({
-        op: 'ask_question',
-        question: `Which dish is "${stray.join(', ')}" for?`,
-        options: operations
-          .filter((o): o is Extract<ParseOperation, { op: 'add_item' }> => o.op === 'add_item')
-          .map((o) => menuById.get(o.menu_item_id)?.name ?? o.menu_item_id)
-          .slice(0, 4),
-        ambiguity_type: 'modifier',
-      });
+      const options = Array.from(
+        new Set(
+          operations
+            .filter((o): o is Extract<ParseOperation, { op: 'add_item' }> => o.op === 'add_item')
+            .map((o) => menuById.get(o.menu_item_id)?.name ?? o.menu_item_id)
+        )
+      ).slice(0, 4);
+      if (options.length >= 2) {
+        operations.push({
+          op: 'ask_question',
+          question: `Which dish is "${stray.join(', ')}" for?`,
+          options,
+          ambiguity_type: 'modifier',
+        });
+      }
     }
   }
   return moves;

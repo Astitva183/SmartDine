@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { motion, useReducedMotion } from 'motion/react';
 import QRCode from 'qrcode';
 import { BellRing, Check, ChefHat, Droplets, HandHelping, KeyRound, Printer, Receipt, ShieldAlert, Utensils } from 'lucide-react';
 import type { InsightsReport, ServiceRequest, ServiceRequestKind, TicketWithItems } from '@smartdine/shared';
 import { ApiError, closeTicket, fetchActiveTickets } from '../lib/api';
 import * as api from '../lib/dinerApi';
 import { rupees } from '../components/diner/DishBits';
+import { useIntroDone } from '../components/intro/introKit';
+import { SD_MOTION } from '../design-system/tokens';
+import { LiveBackdrop } from '../components/ui/LiveBackdrop';
 
 type StaffTab = 'calls' | 'orders' | 'tables' | 'insights';
 
@@ -34,6 +38,7 @@ export function StaffPage() {
   const [tab, setTab] = useState<StaffTab>('calls');
   const [needKey, setNeedKey] = useState(false);
   const [keyDraft, setKeyDraft] = useState('');
+  const [keyVersion, setKeyVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [calls, setCalls] = useState<ServiceRequest[]>([]);
 
@@ -53,10 +58,14 @@ export function StaffPage() {
 
   useEffect(() => {
     void loadCalls();
-    const timer = window.setInterval(loadCalls, 4000);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadCalls();
+    }, 4000);
     return () => window.clearInterval(timer);
-  }, [loadCalls]);
+  }, [loadCalls, keyVersion]);
 
+  const ready = useIntroDone();
+  const reduce = useReducedMotion();
   const openCalls = calls.filter((c) => c.status === 'open').length;
   const tabs: Array<{ id: StaffTab; label: string; badge?: number }> = [
     { id: 'calls', label: 'Table calls', badge: openCalls || undefined },
@@ -66,8 +75,21 @@ export function StaffPage() {
   ];
 
   return (
-    <div className="steel-canvas min-h-[100dvh]">
-      <header className="glass-bar sticky top-0 z-30 print:hidden">
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={SD_MOTION.page}
+      className="relative isolate min-h-[100dvh]"
+    >
+      {/* A different floor for each section: tiles for calls, the ticket rail, QR squares, graph paper */}
+      <LiveBackdrop scene={`floor-${tab}`} />
+      <motion.header
+        className="glass-bar sticky top-0 z-30 print:hidden"
+        initial={reduce ? false : { y: -90, opacity: 0 }}
+        animate={ready ? { y: 0, opacity: 1 } : {}}
+        transition={{ type: 'spring', stiffness: 220, damping: 26 }}
+      >
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-5 py-3">
           <div className="mr-auto">
             <p className="font-wide text-xl font-bold">Namma Darshini floor</p>
@@ -95,16 +117,22 @@ export function StaffPage() {
             ))}
           </ul>
         </nav>
-      </header>
+      </motion.header>
 
-      <main className="mx-auto max-w-6xl px-5 py-6">
+      <motion.main
+        className="mx-auto max-w-6xl px-5 py-6"
+        initial={reduce ? false : { opacity: 0, y: 24 }}
+        animate={ready ? { opacity: 1, y: 0 } : {}}
+        transition={{ duration: 0.5, delay: 0.18, ease: [0.22, 1, 0.36, 1] }}
+      >
         {needKey && (
           <form
             onSubmit={(e) => {
               e.preventDefault();
               api.staffKey.set(keyDraft.trim());
               setNeedKey(false);
-              void loadCalls();
+              setError(null);
+              setKeyVersion((v) => v + 1);
             }}
             className="mb-6 flex max-w-lg flex-col gap-3 rounded-[24px] bg-paper p-5 shadow-slip"
           >
@@ -118,10 +146,10 @@ export function StaffPage() {
 
         {tab === 'calls' && <CallsView calls={calls} onChange={loadCalls} onError={onError} />}
         {tab === 'orders' && <OrdersView onError={onError} />}
-        {tab === 'tables' && <TablesView onError={onError} />}
-        {tab === 'insights' && <InsightsView onError={onError} />}
-      </main>
-    </div>
+        {tab === 'tables' && <TablesView keyVersion={keyVersion} onError={onError} />}
+        {tab === 'insights' && <InsightsView keyVersion={keyVersion} onError={onError} />}
+      </motion.main>
+    </motion.div>
   );
 }
 
@@ -183,19 +211,29 @@ function OrdersView({ onError }: { onError: (e: unknown) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [menu, setMenu] = useState<Map<string, { name: string; price: number }>>(new Map());
   useEffect(() => {
-    api.fetchDinerMenu().then((m) => setMenu(new Map(m.map((x) => [x.id, { name: x.name, price: x.price }])))).catch(onError);
+    const ctrl = new AbortController();
+    api.fetchDinerMenu(ctrl.signal).then((m) => setMenu(new Map(m.map((x) => [x.id, { name: x.name, price: x.price }])))).catch((err) => {
+      if (!ctrl.signal.aborted) onError(err);
+    });
+    return () => ctrl.abort();
   }, [onError]);
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     try {
-      setTickets((await fetchActiveTickets()) as FloorTicket[]);
+      setTickets((await fetchActiveTickets(signal)) as FloorTicket[]);
     } catch (err) {
-      onError(err);
+      if (!signal?.aborted) onError(err);
     }
   }, [onError]);
   useEffect(() => {
-    void load();
-    const timer = window.setInterval(load, 5000);
-    return () => window.clearInterval(timer);
+    const ctrl = new AbortController();
+    void load(ctrl.signal);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void load(ctrl.signal);
+    }, 5000);
+    return () => {
+      ctrl.abort();
+      window.clearInterval(timer);
+    };
   }, [load]);
 
   const run = async (id: string, fn: () => Promise<unknown>) => {
@@ -269,9 +307,10 @@ function OrdersView({ onError }: { onError: (e: unknown) => void }) {
 
 /* ------------------------------ tables & QR ------------------------------ */
 
-function TablesView({ onError }: { onError: (e: unknown) => void }) {
+function TablesView({ keyVersion, onError }: { keyVersion: number; onError: (e: unknown) => void }) {
   const [tables, setTables] = useState<Array<api.StaffTable & { qr: string }>>([]);
   useEffect(() => {
+    let cancelled = false;
     (async () => {
       try {
         const list = await api.fetchStaffTables();
@@ -281,12 +320,15 @@ function TablesView({ onError }: { onError: (e: unknown) => void }) {
             qr: await QRCode.toDataURL(t.qr_url, { margin: 1, width: 360, errorCorrectionLevel: 'M', color: { dark: '#0F2A1D', light: '#FFFFFF' } }),
           }))
         );
-        setTables(withQr);
+        if (!cancelled) setTables(withQr);
       } catch (err) {
-        onError(err);
+        if (!cancelled) onError(err);
       }
     })();
-  }, [onError]);
+    return () => {
+      cancelled = true;
+    };
+  }, [keyVersion, onError]);
 
   return (
     <div>
@@ -373,14 +415,22 @@ function HourChart({ hours }: { hours: Array<{ hour: number; orders: number }> }
   );
 }
 
-function InsightsView({ onError }: { onError: (e: unknown) => void }) {
+function InsightsView({ keyVersion, onError }: { keyVersion: number; onError: (e: unknown) => void }) {
   const [days, setDays] = useState(7);
   const [data, setData] = useState<InsightsReport | null>(null);
   const [showTable, setShowTable] = useState(false);
   useEffect(() => {
+    let cancelled = false;
     setData(null);
-    api.fetchInsights(days).then(setData).catch(onError);
-  }, [days, onError]);
+    api.fetchInsights(days).then((r) => {
+      if (!cancelled) setData(r);
+    }).catch((err) => {
+      if (!cancelled) onError(err);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [days, keyVersion, onError]);
 
   const intents = useMemo(
     () => (data ? Object.entries(data.assistant.intents).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: (INTENT_NAMES[k] ?? k.replace(/_/g, ' ')), value: v })) : []),

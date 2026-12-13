@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
-import { Check, Leaf, Mic, Plus, SendHorizontal, Square, Volume2, VolumeX, X } from 'lucide-react';
-import type { AssistantReply, CartSummary, DinerMenuItem, DinerPreferences, DishRecommendation } from '@smartdine/shared';
+import { Check, Globe, Leaf, Mic, Pencil, Plus, SendHorizontal, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { DINER_LANGUAGE_INFO, type AssistantReply, type CartSummary, type DinerMenuItem, type DinerPreferences, type DishRecommendation } from '@smartdine/shared';
 import { SD_MOTION } from '../../design-system/tokens';
 import { fill, timeGreeting, useT } from '../../diner/i18n';
 import type { ChatMessage } from '../../diner/types';
@@ -32,6 +32,11 @@ interface AssistantPanelProps {
   onPlaceOrder: () => void;
   onReplay: (message: ChatMessage) => void;
   onEditPreferences: () => void;
+  /** Sarvam detects the spoken language, even a mix, instead of assuming the table's */
+  anyLanguage: boolean;
+  onToggleAnyLanguage: () => void;
+  clearing: boolean;
+  onClearChat: () => void;
 }
 
 /** Recommendations, plus the dish the diner asked about so they can open or add it. */
@@ -47,11 +52,12 @@ function cardsFor(reply: AssistantReply, menuById: Map<string, DinerMenuItem>): 
 /** Dishes shown on the first screen, skipping any the table avoids or the kitchen has run out of. */
 const FAVOURITES = ['masala_dosa', 'idli_vada', 'bisi_bele_bath', 'filter_coffee', 'kesari_bath', 'khara_bath', 'rava_idli', 'tea'];
 
-function WelcomeCard({ tableNumber, menuById, preferences, onOpenDish }: {
+function WelcomeCard({ tableNumber, menuById, preferences, onOpenDish, anyLanguage }: {
   tableNumber: number;
   menuById: Map<string, DinerMenuItem>;
   preferences: DinerPreferences;
   onOpenDish: (id: string) => void;
+  anyLanguage: boolean;
 }) {
   const { t, lang } = useT();
   const picks = FAVOURITES.map((id) => menuById.get(id))
@@ -61,6 +67,12 @@ function WelcomeCard({ tableNumber, menuById, preferences, onOpenDish }: {
     <motion.li initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={SD_MOTION.card} className="kolam-wall overflow-hidden rounded-[28px] px-5 pt-5 pb-4 text-chalk shadow-lift">
       <p className="font-wide text-[1.7rem] leading-tight font-bold">{timeGreeting(lang)}</p>
       <p className="mt-1 text-chalk-muted">{fill(t.tableReady, { n: tableNumber })}</p>
+      {anyLanguage && (
+        <p className="mt-3 flex items-start gap-2 text-sm text-chalk">
+          <Globe className="mt-0.5 h-4 w-4 shrink-0 text-turmeric" aria-hidden="true" />
+          {t.anyLanguageHint}
+        </p>
+      )}
       {picks.length > 0 && (
         <>
           <p className="mt-5 text-sm font-semibold text-turmeric">{t.favourites}</p>
@@ -93,7 +105,10 @@ export function AssistantPanel(props: AssistantPanelProps) {
   const { t, avoidWord } = useT();
   const { messages, thinking, suggestions, menuById, cart, preferences } = props;
   const [draft, setDraft] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const recorder = useRecorder(props.onVoice, props.onVoiceError);
   const qtyInCart = (id: string) => cart.lines.filter((l) => l.menu_item_id === id).reduce((s, l) => s + l.quantity, 0);
 
@@ -107,6 +122,17 @@ export function AssistantPanel(props: AssistantPanelProps) {
     if (!text || thinking) return;
     props.onSend(text, 'text');
     setDraft('');
+    setEditing(false);
+  };
+
+  /** Speech can be misheard: put what was heard in the box to correct it and send it again. */
+  const editHeard = (text: string) => {
+    setDraft(text);
+    setEditing(true);
+    requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    });
   };
 
   const prefChips: string[] = [
@@ -121,6 +147,65 @@ export function AssistantPanel(props: AssistantPanelProps) {
 
   return (
     <div className="flex flex-col">
+      {/* Chat controls: listen for any language, and start the chat over */}
+      <div className="mx-4 mt-3 flex min-h-11 items-center gap-2">
+        {confirmClear ? (
+          <div role="alertdialog" aria-label={t.clearChatAsk} className="flex w-full flex-wrap items-center gap-2 rounded-[20px] bg-paper px-3 py-2 shadow-slip">
+            <p className="mr-auto text-sm font-semibold text-ink">{t.clearChatAsk}</p>
+            <button type="button" onClick={() => setConfirmClear(false)} className="h-9 rounded-full px-3 text-sm font-semibold text-ink-2 hover:bg-steel">
+              {t.keepChat}
+            </button>
+            <button
+              type="button"
+              disabled={props.clearing}
+              onClick={() => {
+                props.onClearChat();
+                setConfirmClear(false);
+                setDraft('');
+                setEditing(false);
+              }}
+              className="h-9 rounded-full bg-kumkum px-4 text-sm font-bold text-paper disabled:opacity-60"
+            >
+              {t.clearChatYes}
+            </button>
+          </div>
+        ) : (
+          <>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={props.anyLanguage}
+              onClick={props.onToggleAnyLanguage}
+              title={t.anyLanguageHint}
+              className={`inline-flex h-10 items-center gap-2 rounded-full pr-1.5 pl-3 text-sm font-semibold ring-1 transition-colors ${
+                props.anyLanguage ? 'bg-leaf text-paper ring-leaf' : 'bg-paper text-ink-2 ring-steel-3'
+              }`}
+            >
+              <Globe className="h-4 w-4" aria-hidden="true" />
+              {t.anyLanguage}
+              <span aria-hidden="true" className={`relative ml-0.5 h-6 w-10 rounded-full transition-colors ${props.anyLanguage ? 'bg-paper/30' : 'bg-steel-3'}`}>
+                <motion.span
+                  className="absolute top-0.5 h-5 w-5 rounded-full bg-paper shadow"
+                  animate={{ left: props.anyLanguage ? 18 : 2 }}
+                  transition={SD_MOTION.spring}
+                />
+              </span>
+            </button>
+            {!firstVisit && (
+              <button
+                type="button"
+                onClick={() => setConfirmClear(true)}
+                disabled={thinking || props.clearing}
+                className="ml-auto inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-ink-2 hover:bg-paper disabled:opacity-50"
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                {t.clearChat}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+
       {prefChips.length > 0 && !firstVisit && (
         <button
           type="button"
@@ -133,12 +218,29 @@ export function AssistantPanel(props: AssistantPanelProps) {
       )}
 
       <ol className="flex flex-col gap-5 px-4 pt-4 pb-44" aria-live="polite" aria-relevant="additions">
-        {firstVisit && <WelcomeCard tableNumber={props.tableNumber} menuById={menuById} preferences={preferences} onOpenDish={props.onViewPhoto} />}
+        {firstVisit && <WelcomeCard tableNumber={props.tableNumber} menuById={menuById} preferences={preferences} onOpenDish={props.onViewPhoto} anyLanguage={props.anyLanguage} />}
         {messages.map((m) =>
           m.role === 'diner' ? (
             <motion.li key={m.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={SD_MOTION.card} className="flex flex-col items-end">
-              {m.via === 'voice' && <span className="mb-1 flex items-center gap-1 text-xs text-ink-3"><Mic className="h-3 w-3" aria-hidden="true" />{t.heard}</span>}
+              {m.via === 'voice' && (
+                <span className="mb-1 flex items-center gap-1 text-xs text-ink-3">
+                  <Mic className="h-3 w-3" aria-hidden="true" />
+                  {t.heard}
+                  {m.lang && <>, {DINER_LANGUAGE_INFO[m.lang].name}</>}
+                </span>
+              )}
               <p className="max-w-[85%] rounded-[22px] rounded-br-md bg-ink px-4 py-2.5 text-[1.02rem] leading-snug text-steel">{m.text}</p>
+              {m.via === 'voice' && m.text !== '…' && (
+                <button
+                  type="button"
+                  onClick={() => editHeard(m.text)}
+                  disabled={thinking}
+                  className="mt-1 inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-ink-2 hover:bg-paper disabled:opacity-50"
+                >
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t.editHeard}
+                </button>
+              )}
             </motion.li>
           ) : (
             <motion.li key={m.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={SD_MOTION.card} className="flex gap-2.5">
@@ -219,7 +321,12 @@ export function AssistantPanel(props: AssistantPanelProps) {
 
                 {m.reply?.confirm_order && m.id === lastAssistant?.id && cart.item_count > 0 && (
                   <div className="mt-3 rounded-[22px] bg-paper p-4 shadow-slip">
-                    <p className="font-bold">{t.confirmTitle}</p>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <p className="font-bold">{t.confirmTitle}</p>
+                      {(m.reply.cart.item_count !== cart.item_count || m.reply.cart.subtotal !== cart.subtotal) && (
+                        <span className="text-xs font-semibold text-leaf-deep tnum">{cart.item_count} {cart.item_count === 1 ? 'item' : 'items'}</span>
+                      )}
+                    </div>
                     <ul className="mt-2 space-y-1 text-ink-2">
                       {cart.lines.map((l) => (
                         <li key={l.line_id} className="flex justify-between gap-3">
@@ -307,11 +414,15 @@ export function AssistantPanel(props: AssistantPanelProps) {
                   {props.voiceReplies ? <Volume2 className="h-5 w-5" aria-hidden="true" /> : <VolumeX className="h-5 w-5" aria-hidden="true" />}
                 </button>
                 <label className="min-w-0 flex-1">
-                  <span className="sr-only">{t.askPlaceholder}</span>
+                  <span className="sr-only">{editing ? t.fixHeard : t.askPlaceholder}</span>
                   <input
+                    ref={inputRef}
                     value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    placeholder={t.askPlaceholder}
+                    onChange={(e) => {
+                      setDraft(e.target.value);
+                      if (!e.target.value) setEditing(false);
+                    }}
+                    placeholder={editing ? t.fixHeard : t.askPlaceholder}
                     maxLength={500}
                     enterKeyHint="send"
                     className="h-12 w-full rounded-2xl bg-transparent px-1 text-[1.02rem] text-ink placeholder:text-ink-3 focus:outline-none"
@@ -330,6 +441,11 @@ export function AssistantPanel(props: AssistantPanelProps) {
                     className="relative inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-turmeric text-ink shadow-lift ring-4 ring-turmeric/25 disabled:opacity-40"
                   >
                     <Mic className="h-6 w-6" aria-hidden="true" />
+                    {props.anyLanguage && (
+                      <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full bg-leaf text-paper ring-2 ring-paper">
+                        <Globe className="h-3 w-3" />
+                      </span>
+                    )}
                   </button>
                 )}
               </>

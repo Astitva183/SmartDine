@@ -13,6 +13,7 @@ import {
   UpdateSessionSchema,
   type AssistantReply,
   type CartLine,
+  type DinerLanguage,
   type DinerMenuItem,
   type DinerPreferences,
   type TableSession,
@@ -24,6 +25,7 @@ import { runAssistantTurn } from '../diner/assistantService.js';
 import { toOrderView } from '../diner/billing.js';
 import { applyCartOperations, newLineId, summariseCart } from '../diner/cart.js';
 import { DEFAULT_SUGGESTIONS, say } from '../diner/strings.js';
+import { replyLanguageFor } from '../diner/spokenLanguage.js';
 import { SARVAM_MAX_FILE_BYTES, SttServiceError, buildMenuKeyterms, transcribeWithSarvam } from '../stt/sarvamService.js';
 import { synthesizeWithSarvam, TtsServiceError } from '../tts/sarvamTts.js';
 import { isUuid } from '../utils.js';
@@ -36,10 +38,31 @@ const WINDOW_MS = 10 * 60_000;
 const MAX_TURNS = 30;
 const turns = new Map<string, number[]>();
 function overLimit(sessionId: string, now = Date.now(), max = MAX_TURNS) {
+  if (turns.size > 500) {
+    for (const [key, times] of turns) {
+      if (times.every((t) => now - t >= WINDOW_MS)) turns.delete(key);
+    }
+  }
   const recent = (turns.get(sessionId) ?? []).filter((t) => now - t < WINDOW_MS);
   recent.push(now);
   turns.set(sessionId, recent);
   return recent.length > max;
+}
+
+const sessionLocks = new Map<string, Promise<unknown>>();
+function withSessionLock<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = sessionLocks.get(sessionId) ?? Promise.resolve();
+  const next = prev.then(fn, fn);
+  const tail = next.then(
+    () => {
+      if (sessionLocks.get(sessionId) === tail) sessionLocks.delete(sessionId);
+    },
+    () => {
+      if (sessionLocks.get(sessionId) === tail) sessionLocks.delete(sessionId);
+    }
+  );
+  sessionLocks.set(sessionId, tail);
+  return next;
 }
 
 /** Checks every cart line against the live menu: real dish, available, known notes (dietary ones always allowed, as on the kitchen side). */
@@ -101,11 +124,15 @@ export function createSessionsRouter(deps: DinerDeps): Router {
           throw new HttpError(403, 'This QR code is not valid for the table. Please scan the code on your table.', 'BAD_TABLE_TOKEN');
         }
       }
-      const { session, joined } = await repo.openSession(table.table_number, parsed.data.language);
+      const opened = await repo.openSession(table.table_number, parsed.data.language);
+      let session = opened.session;
+      if (opened.joined && parsed.data.language && parsed.data.language !== session.language) {
+        session = await repo.updateSession(session.id, { language: parsed.data.language });
+      }
       const view = await buildSessionView(deps, repo, session);
-      res.status(joined ? 200 : 201).json({
+      res.status(opened.joined ? 200 : 201).json({
         ...view,
-        joined,
+        joined: opened.joined,
         greeting: say(session.language, 'hello'),
         suggestions: DEFAULT_SUGGESTIONS[session.language],
       });
@@ -144,7 +171,9 @@ export function createSessionsRouter(deps: DinerDeps): Router {
         // The menu filter sends the whole set; null clears a limit
         const next: DinerPreferences = {};
         if (preferences.veg_only) next.veg_only = true;
-        const avoid = normaliseAvoid(preferences.avoid ?? []);
+        const avoid = preferences.avoid !== undefined
+          ? normaliseAvoid(preferences.avoid)
+          : (session.preferences.avoid ?? []);
         if (avoid.length) next.avoid = avoid;
         if (preferences.max_spice !== undefined && preferences.max_spice !== null) next.max_spice = preferences.max_spice;
         else if (preferences.max_spice === undefined && session.preferences.max_spice !== undefined) next.max_spice = session.preferences.max_spice;
@@ -172,26 +201,47 @@ export function createSessionsRouter(deps: DinerDeps): Router {
     }
   });
 
+  // Clear the conversation: the diner starts the chat over. The assistant forgets it too,
+  // since it reads its recent history from these rows. The cart, preferences and order stay.
+  router.delete('/:id/messages', async (req, res) => {
+    const repo = requireRepo(deps, res);
+    if (!repo) return;
+    try {
+      const session = await sessionFrom(req, res, repo);
+      if (!session) return;
+      await withSessionLock(session.id, () => repo.clearMessages(session.id));
+      res.json({ ok: true });
+    } catch (err) {
+      sendError(res, err, 'Failed to clear the conversation');
+    }
+  });
+
   // Replace the whole cart (the cart sheet's +, - and remove)
   router.put('/:id/cart', async (req, res) => {
     const repo = requireRepo(deps, res);
     if (!repo) return;
+    if (!isUuid(String(req.params.id))) {
+      res.status(400).json({ error: 'Invalid session ID.' });
+      return;
+    }
     const parsed = ReplaceCartSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid cart', details: parsed.error.flatten() });
       return;
     }
     try {
-      const session = await sessionFrom(req, res, repo);
-      if (!session) return;
-      assertOpen(session);
-      const menu = await loadDinerMenu(deps);
-      const cart = validateCartLines(parsed.data.lines, menu);
-      const updated = await repo.updateSession(session.id, {
-        cart,
-        ...(parsed.data.order_note !== undefined ? { order_note: parsed.data.order_note } : {}),
+      await withSessionLock(String(req.params.id), async () => {
+        const session = await sessionFrom(req, res, repo);
+        if (!session) return;
+        assertOpen(session);
+        const menu = await loadDinerMenu(deps);
+        const cart = validateCartLines(parsed.data.lines, menu);
+        const updated = await repo.updateSession(session.id, {
+          cart,
+          ...(parsed.data.order_note !== undefined ? { order_note: parsed.data.order_note } : {}),
+        });
+        res.json(await buildSessionView(deps, repo, updated, menu));
       });
-      res.json(await buildSessionView(deps, repo, updated, menu));
     } catch (err) {
       sendError(res, err, 'Failed to update cart');
     }
@@ -201,20 +251,26 @@ export function createSessionsRouter(deps: DinerDeps): Router {
   router.post('/:id/cart/items', async (req, res) => {
     const repo = requireRepo(deps, res);
     if (!repo) return;
+    if (!isUuid(String(req.params.id))) {
+      res.status(400).json({ error: 'Invalid session ID.' });
+      return;
+    }
     const parsed = AddToCartSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid cart item', details: parsed.error.flatten() });
       return;
     }
     try {
-      const session = await sessionFrom(req, res, repo);
-      if (!session) return;
-      assertOpen(session);
-      const menu = await loadDinerMenu(deps);
-      const [line] = validateCartLines([parsed.data], menu);
-      const cart = applyCartOperations(session.cart, [{ op: 'add_item', menu_item_id: line.menu_item_id, quantity: line.quantity, modifiers: line.modifiers }]);
-      const updated = await repo.updateSession(session.id, { cart });
-      res.status(201).json(await buildSessionView(deps, repo, updated, menu));
+      await withSessionLock(String(req.params.id), async () => {
+        const session = await sessionFrom(req, res, repo);
+        if (!session) return;
+        assertOpen(session);
+        const menu = await loadDinerMenu(deps);
+        const [line] = validateCartLines([parsed.data], menu);
+        const cart = applyCartOperations(session.cart, [{ op: 'add_item', menu_item_id: line.menu_item_id, quantity: line.quantity, modifiers: line.modifiers }]);
+        const updated = await repo.updateSession(session.id, { cart });
+        res.status(201).json(await buildSessionView(deps, repo, updated, menu));
+      });
     } catch (err) {
       sendError(res, err, 'Failed to add to cart');
     }
@@ -226,9 +282,12 @@ export function createSessionsRouter(deps: DinerDeps): Router {
     session: TableSession,
     message: string,
     via: 'text' | 'voice' | 'chip',
-    opts: { heard?: string; speak?: boolean } = {}
+    opts: { heard?: string; speak?: boolean; language?: DinerLanguage } = {}
   ): Promise<AssistantReply> {
     const { heard, speak } = opts;
+    // The reply language: the table's, unless the diner was heard speaking another one
+    const lang = opts.language ?? session.language;
+    const asked = lang === session.language ? session : { ...session, language: lang };
     const menu = await loadDinerMenu(deps);
     const byId = byIdMap(menu);
     const [history, ticket] = await Promise.all([
@@ -238,7 +297,7 @@ export function createSessionsRouter(deps: DinerDeps): Router {
     const order = ticket ? toOrderView(ticket, byId, false) : null;
 
     const turn = await runAssistantTurn(
-      { env: deps.env, restaurant: deps.restaurant, session, menu, history: history.map((h) => ({ role: h.role, content: h.content })), order },
+      { env: deps.env, restaurant: deps.restaurant, session: asked, menu, history: history.map((h) => ({ role: h.role, content: h.content })), order },
       message
     );
 
@@ -248,8 +307,8 @@ export function createSessionsRouter(deps: DinerDeps): Router {
       : null;
 
     await repo.addMessages(session.id, [
-      { role: 'diner', content: message, language: session.language, intent: null, recommended: [], via },
-      { role: 'assistant', content: turn.reply, language: session.language, intent: turn.intent, recommended: turn.recommendations.map((r) => r.menu_item_id), via: 'text' },
+      { role: 'diner', content: message, language: lang, intent: null, recommended: [], via },
+      { role: 'assistant', content: turn.reply, language: lang, intent: turn.intent, recommended: turn.recommendations.map((r) => r.menu_item_id), via: 'text' },
     ]);
 
     // Sarvam speaks the reply. If it fails, the diner still gets the text.
@@ -257,7 +316,7 @@ export function createSessionsRouter(deps: DinerDeps): Router {
     let speechError: string | undefined;
     if (speak) {
       try {
-        const clip = await synthesizeWithSarvam(deps.env, { text: turn.reply, language: session.language });
+        const clip = await synthesizeWithSarvam(deps.env, { text: turn.reply, language: lang });
         speech = { audio_base64: clip.audio.toString('base64'), mime: clip.mime, voice: clip.voice };
       } catch (err) {
         speech = null;
@@ -276,28 +335,36 @@ export function createSessionsRouter(deps: DinerDeps): Router {
       question: turn.question,
       confirm_order: turn.confirm_order,
       service_request: request ? { id: request.id, kind: request.kind } : null,
-      suggestions: turn.suggestions.length ? turn.suggestions : DEFAULT_SUGGESTIONS[session.language],
+      suggestions: turn.suggestions.length ? turn.suggestions : DEFAULT_SUGGESTIONS[lang],
       ...(heard !== undefined ? { heard } : {}),
       cart: summariseCart(updated.cart, byId),
       preferences: updated.preferences,
       provider: turn.provider,
+      language: lang,
     };
   }
 
   router.post('/:id/assistant', async (req, res) => {
     const repo = requireRepo(deps, res);
     if (!repo) return;
+    const sid = String(req.params.id);
+    if (!isUuid(sid)) {
+      res.status(400).json({ error: 'Invalid session ID.' });
+      return;
+    }
     const parsed = AssistantMessageSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Message is required (1 to 500 characters).', details: parsed.error.flatten() });
       return;
     }
     try {
-      const session = await sessionFrom(req, res, repo);
-      if (!session) return;
-      assertOpen(session);
-      if (overLimit(session.id)) throw new HttpError(429, 'Too many messages. Please wait a minute, or call a staff member.', 'RATE_LIMITED');
-      res.json(await assistantTurn(repo, session, parsed.data.message, parsed.data.via ?? 'text', { speak: parsed.data.speak }));
+      if (overLimit(sid)) throw new HttpError(429, 'Too many messages. Please wait a minute, or call a staff member.', 'RATE_LIMITED');
+      await withSessionLock(sid, async () => {
+        const session = await sessionFrom(req, res, repo);
+        if (!session) return;
+        assertOpen(session);
+        res.json(await assistantTurn(repo, session, parsed.data.message, parsed.data.via ?? 'text', { speak: parsed.data.speak }));
+      });
     } catch (err) {
       sendError(res, err, 'The assistant could not answer. Please try again.');
     }
@@ -327,27 +394,41 @@ export function createSessionsRouter(deps: DinerDeps): Router {
         return;
       }
       try {
-        const session = await sessionFrom(req, res, repo);
-        if (!session) return;
-        assertOpen(session);
-        if (overLimit(session.id)) throw new HttpError(429, 'Too many messages. Please wait a minute, or call a staff member.', 'RATE_LIMITED');
+        const sid = String(req.params.id);
+        if (!isUuid(sid)) {
+          res.status(400).json({ error: 'Invalid session ID.' });
+          return;
+        }
+        if (overLimit(sid)) throw new HttpError(429, 'Too many messages. Please wait a minute, or call a staff member.', 'RATE_LIMITED');
+        const initialSession = await sessionFrom(req, res, repo);
+        if (!initialSession) return;
+        assertOpen(initialSession);
         const menu = await loadDinerMenu(deps);
+        // auto=true: Sarvam works out the language itself, so a diner can speak any of the six,
+        // or mix them, whatever language the table picked. Code-mix mode keeps each word in its own script.
+        const auto = String(req.body?.auto ?? 'false') === 'true';
         const stt = await transcribeWithSarvam(deps.env, {
           buffer: req.file.buffer,
           mimetype: req.file.mimetype,
           originalname: req.file.originalname,
-          languageCode: DINER_LANGUAGE_INFO[session.language].sttCode,
+          languageCode: auto ? 'unknown' : DINER_LANGUAGE_INFO[initialSession.language].sttCode,
           mode: 'codemix',
           keyterms: buildMenuKeyterms(menu),
         });
         const heard = stt.transcript.trim();
+        const language = auto ? replyLanguageFor(initialSession.language, stt.languageCode, heard) : undefined;
         if (!heard) {
           res.status(422).json({ error: 'I could not hear anything. Please try again, a little closer to the phone.', code: 'EMPTY_TRANSCRIPT' });
           return;
         }
         // Spoken to, so it speaks back, unless the client sends speak=false
         const speak = String(req.body?.speak ?? 'true') !== 'false';
-        res.json(await assistantTurn(repo, session, heard.slice(0, 500), 'voice', { heard, speak }));
+        await withSessionLock(sid, async () => {
+          const freshSession = await sessionFrom(req, res, repo);
+          if (!freshSession) return;
+          assertOpen(freshSession);
+          res.json(await assistantTurn(repo, freshSession, heard.slice(0, 500), 'voice', { heard, speak, language }));
+        });
       } catch (err) {
         if (err instanceof SttServiceError) {
           res.status(err.statusCode).json({ error: err.message, code: err.code });
@@ -371,7 +452,7 @@ export function createSessionsRouter(deps: DinerDeps): Router {
       const session = await sessionFrom(req, res, repo);
       if (!session) return;
       if (overLimit(`${session.id}:speech`, Date.now(), 60)) throw new HttpError(429, 'Too many requests. Please wait a minute.', 'RATE_LIMITED');
-      const clip = await synthesizeWithSarvam(deps.env, { text: parsed.data.text, language: session.language });
+      const clip = await synthesizeWithSarvam(deps.env, { text: parsed.data.text, language: parsed.data.language ?? session.language });
       res.setHeader('Content-Type', clip.mime);
       res.setHeader('Cache-Control', 'private, max-age=3600');
       res.setHeader('X-Voice', clip.voice);
@@ -389,14 +470,26 @@ export function createSessionsRouter(deps: DinerDeps): Router {
   router.post('/:id/order', async (req, res) => {
     const repo = requireRepo(deps, res);
     if (!repo) return;
+    const sid = String(req.params.id);
+    if (!isUuid(sid)) {
+      res.status(400).json({ error: 'Invalid session ID.' });
+      return;
+    }
+    const orderNote = typeof req.body?.order_note === 'string' ? req.body.order_note.slice(0, 250) : undefined;
     try {
-      const session = await sessionFrom(req, res, repo);
-      if (!session) return;
-      const menu = await loadDinerMenu(deps);
-      // Re-check the cart: a dish may have run out since it was added
-      validateCartLines(session.cart, menu);
-      const { ticket, added_to_existing } = await repo.placeOrder(session);
-      res.status(201).json({ order: toOrderView(ticket, byIdMap(menu), false), added_to_existing });
+      await withSessionLock(sid, async () => {
+        let session = await sessionFrom(req, res, repo);
+        if (!session) return;
+        assertOpen(session);
+        if (orderNote !== undefined && orderNote !== session.order_note) {
+          session = { ...session, order_note: orderNote };
+        }
+        const menu = await loadDinerMenu(deps);
+        // Re-check the cart: a dish may have run out since it was added
+        validateCartLines(session.cart, menu);
+        const { ticket, added_to_existing } = await repo.placeOrder(session);
+        res.status(201).json({ order: toOrderView(ticket, byIdMap(menu), false), added_to_existing });
+      });
     } catch (err) {
       sendError(res, err, 'Failed to place order');
     }

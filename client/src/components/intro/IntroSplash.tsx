@@ -3,17 +3,19 @@ import { useLocation } from 'react-router-dom';
 import { AnimatePresence, useReducedMotion } from 'motion/react';
 import { HomeIntro } from './HomeIntro';
 import { KitchenIntro } from './KitchenIntro';
+import { FloorIntro } from './FloorIntro';
 import type { IntroProps } from './introKit';
 
 /**
  * Each screen has its own opening, played the first time that screen is opened in a tab:
- * home writes the headline and the kitchen rail fills up. The diner's table app opens on its
- * own language board instead.
+ * home writes the headline, the kitchen rail fills up, and the floor's tables set down and call.
+ * The diner's table app opens on its own language board instead.
  * Skipped entirely when the device asks for reduced motion.
  */
 const INTROS: Record<string, ComponentType<IntroProps>> = {
   '/': HomeIntro,
   '/chef': KitchenIntro,
+  '/staff': FloorIntro,
 };
 
 const seenKey = (path: string) => `sd-intro-seen:${path}`;

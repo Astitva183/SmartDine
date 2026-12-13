@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { KitchenSteamBackdrop } from '../components/ui/Backdrops';
+import { LiveBackdrop } from '../components/ui/LiveBackdrop';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, ClipboardCheck, RefreshCw } from 'lucide-react';
 import type { MenuItem, TicketEvent, TicketItemStatus, TicketWithItems } from '@smartdine/shared';
@@ -22,7 +23,6 @@ import { Button } from '../components/ui/Button';
 import { Notification, type NotificationTone } from '../components/ui/Notification';
 import { SkeletonBlock } from '../components/ui/Skeleton';
 import {
-  AmbientAura,
   ScrollPop,
   SignalFlowTrack,
   TypewriterText,
@@ -457,9 +457,10 @@ export function ChefPage() {
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={SD_MOTION.page}
-      className="chalkboard relative isolate flex min-h-screen flex-col overflow-x-clip text-chalk"
+      className="relative isolate flex min-h-screen flex-col overflow-x-clip text-chalk"
     >
-      <AmbientAura tone="dark" />
+      {/* The wall at the pass: chalk marks behind the tickets, steel plates behind the menu */}
+      <LiveBackdrop scene={`kitchen-${activeTab}`} />
       <KitchenSteamBackdrop />
       <ChefHeader
         activeTab={activeTab}

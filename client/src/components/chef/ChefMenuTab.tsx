@@ -17,7 +17,7 @@ export function ChefMenuTab({ menu, busyMenuIds, onToggleAvailability }: ChefMen
 
   const grouped = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const groups = new Map<string, MenuItem[]>();
+    const groups = new Map<string, { title: string; items: MenuItem[] }>();
     for (const item of menu) {
       const matches =
         !q ||
@@ -25,11 +25,14 @@ export function ChefMenuTab({ menu, busyMenuIds, onToggleAvailability }: ChefMen
         item.category.toLowerCase().includes(q) ||
         item.aliases.some((alias) => alias.toLowerCase().includes(q));
       if (!matches) continue;
-      const list = groups.get(item.category) ?? [];
-      list.push(item);
-      groups.set(item.category, list);
+      const key = item.category.trim().toLowerCase().replace(/s$/, '');
+      const title = item.category.replace(/^\w/, (c) => c.toUpperCase());
+      const g = groups.get(key) ?? { title, items: [] };
+      if (/s$/i.test(item.category)) g.title = title;
+      g.items.push(item);
+      groups.set(key, g);
     }
-    return Array.from(groups.entries());
+    return Array.from(groups.values()).map((g) => [g.title, g.items] as [string, MenuItem[]]);
   }, [menu, query]);
 
   const offCount = menu.filter((m) => !m.available).length;

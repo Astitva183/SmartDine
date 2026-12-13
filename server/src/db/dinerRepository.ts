@@ -118,6 +118,11 @@ export class DinerRepository {
     wrap(error, 'Failed to save conversation');
   }
 
+  async clearMessages(sessionId: string): Promise<void> {
+    const { error } = await this.supabase.from('assistant_messages').delete().eq('session_id', sessionId);
+    wrap(error, 'Failed to clear the conversation');
+  }
+
   async recentMessages(sessionId: string, limit = 10): Promise<StoredMessage[]> {
     const { data, error } = await this.supabase
       .from('assistant_messages')
@@ -178,6 +183,15 @@ export class DinerRepository {
           ...lines,
         ],
       })) as DinerTicket;
+      if (note) {
+        const mergedNote = [existing.order_note, note].filter(Boolean).join(' · ').slice(0, 250);
+        const { error: noteErr } = await this.supabase
+          .from('tickets')
+          .update({ order_note: mergedNote })
+          .eq('id', ticket.id);
+        wrap(noteErr, 'Failed to save order note');
+        ticket = { ...ticket, order_note: mergedNote };
+      }
       addedToExisting = true;
     } else {
       ticket = (await this.tickets.createTicket({
@@ -222,9 +236,9 @@ export class DinerRepository {
     const { error } = await this.supabase.from('tickets').update({ closed_at: now }).eq('id', ticketId);
     if (error) return; // Older schema: nothing to record
     const { data } = await this.supabase.from('table_sessions').select('id').eq('ticket_id', ticketId).in('status', ['open', 'ordered']);
-    for (const row of data ?? []) {
-      await this.updateSession(row.id as string, { status: 'closed', closed_at: now });
-    }
+    await Promise.all(
+      (data ?? []).map((row) => this.updateSession(row.id as string, { status: 'closed', closed_at: now }))
+    );
   }
 
   /* ------------------------------ feedback ---------------------------- */
@@ -298,13 +312,22 @@ export class DinerRepository {
       wrap(error, 'Failed to join loyalty');
       member = data as typeof member;
     } else if (!member.whatsapp_opt_in) {
-      await this.supabase.from('loyalty_members').update({ whatsapp_opt_in: true, consent_at: now }).eq('phone', input.phone);
+      const { error: optErr } = await this.supabase
+        .from('loyalty_members')
+        .update({ whatsapp_opt_in: true, consent_at: now })
+        .eq('phone', input.phone);
+      wrap(optErr, 'Failed to update loyalty consent');
       member = { ...member, whatsapp_opt_in: true };
     }
 
     let pointsThisOrder = 0;
     if (input.ticket) {
-      const { data: link } = await this.supabase.from('loyalty_links').select('ticket_id').eq('ticket_id', input.ticket.id).maybeSingle();
+      const { data: link, error: linkQueryErr } = await this.supabase
+        .from('loyalty_links')
+        .select('ticket_id')
+        .eq('ticket_id', input.ticket.id)
+        .maybeSingle();
+      wrap(linkQueryErr, 'Failed to check loyalty link');
       if (!link) {
         pointsThisOrder = Math.floor(computeBill(input.ticket, input.menuById, input.restaurant).total / 10);
         const { error: linkErr } = await this.supabase
@@ -312,7 +335,11 @@ export class DinerRepository {
           .insert({ ticket_id: input.ticket.id, phone: input.phone, points_awarded: pointsThisOrder });
         wrap(linkErr, 'Failed to link order to loyalty');
         const next = { points: member!.points + pointsThisOrder, visits: member!.visits + 1 };
-        await this.supabase.from('loyalty_members').update(next).eq('phone', input.phone);
+        const { error: ptsErr } = await this.supabase
+          .from('loyalty_members')
+          .update(next)
+          .eq('phone', input.phone);
+        wrap(ptsErr, 'Failed to award loyalty points');
         member = { ...member!, ...next };
       }
     }

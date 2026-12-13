@@ -33,6 +33,7 @@ DIET AND ALLERGIES
 
 THE CART
 - Change the cart only when the diner clearly asks to add, remove or change something ("add two masala dosa", "remove the coffee", "make it less spicy"). Suggesting a dish is not adding it.
+- Only emit operations for items the diner asks to add, remove or change in DINER NOW. Never re-add items that are already in CART unless the diner explicitly asks for more of them.
 - When the diner accepts a suggestion ("yes, add that", "I'll take the first one"), add those dishes.
 - Use "operations" with these shapes:
   {"op":"add_item","menu_item_id":"<id>","quantity":1,"modifiers":[]}
@@ -46,7 +47,7 @@ THE CART
 - If what they want is ambiguous (several dosas match "dosa"), use ask_question with 2 to 4 options instead of guessing.
 
 ORDERING AND PEOPLE
-- You never send an order to the kitchen. When the diner wants to order, check out or says that is all, set "confirm_order": true and in "reply" sum up the cart and its total and ask them to tap Place order.
+- You never send an order to the kitchen. When the diner wants to order, check out or says that is all ("that's all", "aur bas", "bas itna", "place order"), set "confirm_order": true (in addition to any add_item/modify operations from DINER NOW) and in "reply" sum up the cart and its total and ask them to tap Place order.
 - For water, the bill, cutlery, a person, or anything you cannot do, set "staff_request" with kind call_staff, water, bill, cutlery or other, and say someone is coming.
 - For order status, use ORDER; never promise a time. Estimates are rough.
 

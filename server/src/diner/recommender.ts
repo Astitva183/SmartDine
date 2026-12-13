@@ -28,11 +28,13 @@ export function readQuery(text: string): RuleQuery {
   const q = text.toLowerCase();
   const budgetMatch = q.match(/(?:under|below|within|budget|less than|upto|up to|max|₹|rs\.?|inr|से कम)\s*₹?\s*(\d{2,5})/) ?? q.match(/₹\s*(\d{2,5})/);
   const nonVeg = /non[- ]?veg|egg|anda|motte|chicken|meat|मांसाहारी|ಮಾಂಸಾಹಾರಿ|அசைவ|మాంసాహార|നോൺ/.test(q);
-  const avoidWords = [
-    ...[...q.matchAll(/\b(?:no|without|avoid|skip|allergic to|allergy to|bina|beda)\s+([a-z]+)/g)].map((m) => m[1]),
-    ...(/\bjain\b/.test(q) ? ['jain'] : []),
-    ...(/\bvegan\b/.test(q) ? ['vegan'] : []),
-  ];
+  const avoidWords: string[] = [];
+  for (const m of q.matchAll(/\b(?:no|without|avoid|skip|allergic to|allergy to|bina|beda)\s+(tree nuts?|peanuts?|groundnuts?|[a-z]+)(?:\s+(?:and|or)\s+(tree nuts?|peanuts?|groundnuts?|[a-z]+))?/g)) {
+    avoidWords.push(m[1]);
+    if (m[2]) avoidWords.push(m[2]);
+  }
+  if (/\bjain\b/.test(q)) avoidWords.push('jain');
+  if (/\bvegan\b/.test(q)) avoidWords.push('vegan');
   const r: RuleQuery = {
     budget: budgetMatch ? Number(budgetMatch[1]) : undefined,
     nonVeg,

@@ -18,7 +18,7 @@ import { runServerDemoParse } from '../llm/demoParser.js';
 import { validateAndSanitizeParseResponse } from '../llm/parseService.js';
 import { buildAssistantSystemPrompt, buildAssistantUserPrompt } from './assistantPrompt.js';
 import { applyCartOperations, cartAsOrderLines, summariseCart } from './cart.js';
-import { normaliseAvoid } from './menuDetails.js';
+import { containsAvoided, normaliseAvoid } from './menuDetails.js';
 import { fitsPreferences, mergePreferences, preferencesFromQuery, readQuery, recommendByRules } from './recommender.js';
 import { DEFAULT_SUGGESTIONS, say, SPICE_WORDS, STAGE_WORDS } from './strings.js';
 
@@ -58,14 +58,15 @@ export function applyAssistantOperations(
   menu: DinerMenuItem[],
   cart: CartLine[],
   prefs: DinerPreferences,
-  message: string
+  message: string,
+  rawUnavailable: Array<{ requested: string; alternatives: string[]; alternatives_requested?: boolean }> = []
 ) {
   const typed = rawOps.flatMap((op) => {
     const parsed = ParseOperationSchema.safeParse(op);
     return parsed.success ? [parsed.data as ParseOperation] : [];
   });
   const clean = validateAndSanitizeParseResponse(
-    { operations: typed, unavailable: [], unknown: [] },
+    { operations: typed, unavailable: rawUnavailable, unknown: [] },
     menu,
     cartAsOrderLines(cart),
     message
@@ -79,7 +80,7 @@ export function applyAssistantOperations(
     if (!item) return op;
     const extra = avoid
       .map((a) => item.valid_modifiers.find((m) => m.toLowerCase() === `no ${a}`))
-      .filter((m): m is string => Boolean(m) && !op.modifiers.includes(m!));
+      .filter((m): m is string => Boolean(m) && !op.modifiers.some((existing) => existing.toLowerCase() === m!.toLowerCase()));
     return extra.length ? { ...op, modifiers: [...op.modifiers, ...extra] } : op;
   });
 
@@ -114,6 +115,12 @@ export function sanitiseRecommendations(
 
 const ALLERGY_CHECK_ASKED = /severe|serious|anaphyla|dangerous|life|check with|ask the (chef|kitchen)|confirm with|call (someone|staff)|गंभीर|ಗಂಭೀರ/i;
 
+function breaksDietOrAllergy(item: DinerMenuItem, prefs: DinerPreferences): boolean {
+  if (prefs.veg_only && !item.is_veg) return true;
+  if (prefs.max_spice !== undefined && item.spice_level > prefs.max_spice) return true;
+  return containsAvoided(item, prefs.avoid ?? []);
+}
+
 /**
  * The model's sentence must not push a dish the table cannot eat. If the reply names a
  * dish that breaks the table's diet or allergies (and the diner did not ask about that
@@ -128,7 +135,7 @@ export function guardReply(
 ): string {
   const lower = reply.toLowerCase();
   const unsafe = ctx.menu.find(
-    (m) => m.id !== dishInfoId && !fitsPreferences(m, prefs) && m.available && lower.includes(m.name.toLowerCase())
+    (m) => m.id !== dishInfoId && breaksDietOrAllergy(m, prefs) && m.available && lower.includes(m.name.toLowerCase())
       && !ctx.session.cart.some((l) => l.menu_item_id === m.id)
   );
   if (!unsafe) return reply;
@@ -172,7 +179,7 @@ async function geminiTurn(ctx: AssistantContext, message: string): Promise<Assis
   const inCart = new Set(ops.cart.map((l) => l.menu_item_id));
   const unsafeNamed = [...out.recommendations.map((r) => r.menu_item_id), ...out.mentioned].some((id) => {
     const item = byId.get(id);
-    return item && id !== dishInfo && !inCart.has(id) && !fitsPreferences(item, prefs);
+    return item && id !== dishInfo && !inCart.has(id) && breaksDietOrAllergy(item, prefs);
   });
   const lang = ctx.session.language;
   const safeLine = recommendations.length ? `${say(lang, 'found')} ${recommendations.map((r) => r.name).join(', ')}.` : say(lang, 'none');
@@ -184,9 +191,28 @@ async function geminiTurn(ctx: AssistantContext, message: string): Promise<Assis
     out.staff_request?.kind === 'allergy_check' && !ALLERGY_CHECK_ASKED.test(message) ? null : out.staff_request;
 
   // The order summary quotes the server's cart total, never the model's arithmetic
-  const confirm = out.confirm_order && ops.cart.length > 0;
+  const confirm = out.confirm_order && ops.cart.length > 0 && !ops.question;
   const summary = summariseCart(ops.cart, byId);
-  const finalReply = confirm ? say(ctx.session.language, 'confirm', { count: summary.item_count, total: summary.subtotal }) : reply;
+  let finalReply = reply;
+  if (confirm) {
+    const parts: string[] = [];
+    const added = ops.applied.filter((o): o is Extract<ParseOperation, { op: 'add_item' }> => o.op === 'add_item');
+    if (added.length > 0) {
+      parts.push(
+        say(lang, 'added', {
+          items: added
+            .map((a) => `${a.quantity}× ${byId.get(a.menu_item_id)?.name ?? a.menu_item_id}${a.modifiers.length ? ` (${a.modifiers.join(', ')})` : ''}`)
+            .join(', '),
+        })
+      );
+    }
+    if (ops.unavailable.length > 0) {
+      const u = ops.unavailable[0];
+      parts.push(`${u.requested}: ${say(lang, 'soldOut')}${u.alternatives.length ? ` (${u.alternatives.join(', ')})` : ''}`);
+    }
+    parts.push(say(lang, 'confirm', { count: summary.item_count, total: summary.subtotal }));
+    finalReply = parts.join(' ');
+  }
 
   return {
     reply: finalReply,
@@ -204,24 +230,33 @@ async function geminiTurn(ctx: AssistantContext, message: string): Promise<Assis
   };
 }
 
-/** Finds a dish named in the message, longest name or alias first. */
+/** Finds a dish named in the message, longest name or alias first (primary name wins ties). */
 function findDish(message: string, menu: DinerMenuItem[]) {
   const q = ` ${message.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, ' ')} `;
   const names = menu
-    .flatMap((m) => [m.name, ...m.aliases].map((n) => ({ n: n.toLowerCase(), m })))
+    .flatMap((m) => [
+      { n: m.name.toLowerCase(), m, primary: true },
+      ...m.aliases.map((a) => ({ n: a.toLowerCase(), m, primary: false })),
+    ])
     .filter((x) => x.n.length >= 3)
-    .sort((a, b) => b.n.length - a.n.length);
+    .sort((a, b) => b.n.length - a.n.length || Number(b.primary) - Number(a.primary));
   return names.find((x) => q.includes(` ${x.n} `))?.m ?? null;
 }
 
-const QUANTITY_WORD = /\b(\d+|one|two|three|four|five|ek|do|teen|chaar|ondu|eradu|mooru|naalku)\b/i;
+const QUANTITY_WORD = /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|ek|do|teen|chaar|char|paanch|chhe|saat|aath|nau|das|ondu|eradu|mooru|naalku|aidu|aaru|elu|entu|ombattu|hatthu)\b/i;
+const CONFIRM_ORDER_RE = /(?:place (?:the |my )?order|order (?:it|now)|checkout|check out|confirm|that'?s all|thats all|that'?s it|thats it|bas itna|\baur bas\b|send (?:it|the order))|(?:^|[\s,])bas[.!?]*$/i;
 
 /** The prototype's rule-based assistant, upgraded: used when Gemini is off or fails. */
 export function rulesTurn(ctx: AssistantContext, message: string): AssistantTurn {
   const lang: DinerLanguage = ctx.session.language;
   const q = message.toLowerCase();
   const query = readQuery(message);
-  const prefs = mergePreferences(ctx.session.preferences, preferencesFromQuery(query));
+  const dish = findDish(message, ctx.menu);
+  const wantsChange = /\b(add|want|give|get|order|i'?ll have|i will have|bring|remove|cancel|delete|no more|instead|please|chahiye|beku|kodi)\b/.test(q) || QUANTITY_WORD.test(q) || /^(a|an)\b/.test(q);
+  const explicitPref = /\b(allergic|allergy|avoid|jain|vegan|vegetarian|veg only|non[- ]?veg|don'?t eat|do not eat)\b/.test(q);
+  // Only save "no <x>" as a permanent table preference when it isn't just a modifier on a dish order
+  const queryPrefs = preferencesFromQuery(dish && wantsChange && !explicitPref ? { ...query, avoid: [] } : query);
+  const prefs = mergePreferences(ctx.session.preferences, queryPrefs);
   const base: AssistantTurn = {
     reply: '',
     intent: 'other',
@@ -249,21 +284,13 @@ export function rulesTurn(ctx: AssistantContext, message: string): AssistantTurn
           : null;
   if (staff) return { ...base, intent: staff === 'bill' ? 'bill' : 'call_staff', staff_request: { kind: staff, note: message.slice(0, 200) }, reply: say(lang, 'staff') };
 
-  if (/place (the |my )?order|order (it|now)|checkout|check out|confirm|that'?s all|thats it|bas itna|send (it|the order)/.test(q)) {
-    const cart = summariseCart(ctx.session.cart, byId);
-    return cart.item_count
-      ? { ...base, intent: 'place_order', confirm_order: true, reply: say(lang, 'confirm', { count: cart.item_count, total: cart.subtotal }) }
-      : { ...base, intent: 'place_order', reply: say(lang, 'empty') };
-  }
-
   if (ctx.order && /where is|status|how long|kitna time|when will|ready yet|my food|my order/.test(q)) {
     const eta = ctx.order.estimate_minutes;
     const stage = STAGE_WORDS[lang][ctx.order.stage] ?? ctx.order.stage;
     return { ...base, intent: 'order_status', reply: say(lang, 'status', { stage }) + (eta ? ` (~${eta} min)` : '') };
   }
 
-  const dish = findDish(message, ctx.menu);
-  if (dish && /what is|what's|whats|ingredient|tell me|explain|how is|spicy\?|made of|made with|contain|kya hai|kaisa|enu|ಏನು|என்ன|ఏమిటి|എന്ത്|\?$/.test(q)) {
+  if (dish && /what is|what's|whats|ingredient|tell me|explain|how is|spicy\?|made of|made with|contain|kya hai|kaisa|enu|ಏನು|என்ன|ఏమిటి|എന്ത്|\?$/.test(q) && !/\b(add|give|get|order|bring)\b/.test(q)) {
     return {
       ...base,
       intent: 'dish_info',
@@ -281,30 +308,55 @@ export function rulesTurn(ctx: AssistantContext, message: string): AssistantTurn
     return { ...base, intent: 'greeting', reply: say(lang, 'hello') };
   }
 
-  const wantsChange = /\b(add|want|give|get|order|i'?ll have|i will have|bring|remove|cancel|no more|instead|please|chahiye|beku|kodi)\b/.test(q) || QUANTITY_WORD.test(q) || /^(a|an)\b/.test(q);
+  const wantsConfirm = CONFIRM_ORDER_RE.test(q);
   if (dish && wantsChange) {
     // Diners rarely say "one": read "a masala dosa" or "masala dosa please" as one
     const withA = message.replace(/\b(a|an)\b/gi, '1');
-    const text = QUANTITY_WORD.test(withA) || /remove|cancel/.test(q) ? withA : `1 ${message}`;
+    const text = QUANTITY_WORD.test(withA) || /remove|cancel|delete/.test(q) ? withA : `1 ${message}`;
     const parsed = runServerDemoParse(text, ctx.menu, cartAsOrderLines(ctx.session.cart));
-    const ops = applyAssistantOperations(parsed.operations, ctx.menu, ctx.session.cart, prefs, message);
+    const ops = applyAssistantOperations(parsed.operations, ctx.menu, ctx.session.cart, prefs, message, parsed.unavailable);
     if (ops.question) return { ...base, intent: 'add_to_cart', question: ops.question, reply: ops.question.text };
-    if (ops.applied.length) {
+    if (ops.applied.length || ops.unavailable.length) {
       const added = ops.applied.filter((o): o is Extract<ParseOperation, { op: 'add_item' }> => o.op === 'add_item');
+      const replyParts: string[] = [];
+      let recs: DishRecommendation[] = [];
+
+      if (ops.applied.length) {
+        replyParts.push(
+          added.length
+            ? say(lang, 'added', { items: added.map((a) => `${a.quantity}× ${byId.get(a.menu_item_id)?.name}${a.modifiers.length ? ` (${a.modifiers.join(', ')})` : ''}`).join(', ') })
+            : say(lang, 'removed')
+        );
+      }
+      if (ops.unavailable.length) {
+        const u = ops.unavailable[0];
+        const safeAlts = ctx.menu.filter((m) => u.alternatives.includes(m.name) && fitsPreferences(m, prefs)).slice(0, 3);
+        recs = safeAlts.map((m) => ({ menu_item_id: m.id, name: m.name, price: m.price, reason: `₹${m.price}` }));
+        replyParts.push(`${u.requested}: ${say(lang, 'soldOut')}${safeAlts.length ? ` (${safeAlts.map((m) => m.name).join(', ')})` : ''}`);
+      }
+
+      const confirm = wantsConfirm && ops.cart.length > 0;
+      if (confirm) {
+        const summary = summariseCart(ops.cart, byId);
+        replyParts.push(say(lang, 'confirm', { count: summary.item_count, total: summary.subtotal }));
+      }
       return {
         ...base,
-        intent: added.length ? 'add_to_cart' : 'modify_cart',
+        intent: confirm ? 'place_order' : added.length ? 'add_to_cart' : 'modify_cart',
         applied_operations: ops.applied,
+        recommendations: recs,
+        confirm_order: confirm,
         cart: ops.cart,
-        reply: added.length
-          ? say(lang, 'added', { items: added.map((a) => `${a.quantity}× ${byId.get(a.menu_item_id)?.name}${a.modifiers.length ? ` (${a.modifiers.join(', ')})` : ''}`).join(', ') })
-          : say(lang, 'removed'),
+        reply: replyParts.join(' '),
       };
     }
-    if (ops.unavailable.length) {
-      const alt = ops.unavailable[0].alternatives;
-      return { ...base, intent: 'add_to_cart', reply: `${ops.unavailable[0].requested}: ${say(lang, 'none')}${alt.length ? ` → ${alt.join(', ')}` : ''}` };
-    }
+  }
+
+  if (wantsConfirm) {
+    const cart = summariseCart(ctx.session.cart, byId);
+    return cart.item_count
+      ? { ...base, intent: 'place_order', confirm_order: true, reply: say(lang, 'confirm', { count: cart.item_count, total: cart.subtotal }) }
+      : { ...base, intent: 'place_order', reply: say(lang, 'empty') };
   }
 
   if (dish && !dish.available && !query.asksForIdeas) {

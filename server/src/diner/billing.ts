@@ -82,7 +82,8 @@ export function estimateMinutes(ticket: DinerTicket, menuById: Map<string, MenuI
   if (cooking.length === 0 || ticket.served_at || ticket.status === 'closed') return null;
   const slowest = Math.max(...cooking.map((i) => prepMinutes(menuById.get(i.menu_item_id))));
   const extra = Math.floor(cooking.reduce((n, i) => n + i.quantity, 0) / 3);
-  const elapsed = (now - new Date(ticket.updated_at || ticket.created_at).getTime()) / 60000;
+  const updatedMs = new Date(ticket.updated_at || ticket.created_at).getTime();
+  const elapsed = Number.isFinite(updatedMs) ? (now - updatedMs) / 60000 : 0;
   return Math.max(1, Math.round(slowest + extra - Math.max(0, elapsed)));
 }
 

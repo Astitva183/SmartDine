@@ -54,10 +54,13 @@ const AVOID_ALIASES: Record<string, string> = {
   onion: 'onion', onions: 'onion', pyaz: 'onion', pyaaz: 'onion', eerulli: 'onion',
   garlic: 'garlic', lahsun: 'garlic', bellulli: 'garlic',
   egg: 'egg', eggs: 'egg', anda: 'egg', motte: 'egg',
-  nut: 'nuts', nuts: 'nuts', peanut: 'nuts', peanuts: 'nuts', cashew: 'nuts', cashews: 'nuts', almond: 'nuts', almonds: 'nuts',
-  tree_nuts: 'nuts', mustard: 'mustard', sesame: 'sesame', til: 'sesame',
-  dairy: 'dairy', milk: 'dairy', curd: 'dairy', ghee: 'dairy', butter: 'dairy', lactose: 'dairy', paneer: 'dairy',
-  gluten: 'gluten', wheat: 'gluten', maida: 'gluten',
+  nut: 'nuts', nuts: 'nuts', peanut: 'nuts', peanuts: 'nuts', groundnut: 'nuts', groundnuts: 'nuts',
+  cashew: 'nuts', cashews: 'nuts', almond: 'nuts', almonds: 'nuts', pistachio: 'nuts', pistachios: 'nuts',
+  walnut: 'nuts', walnuts: 'nuts', 'tree nut': 'nuts', 'tree nuts': 'nuts', tree_nuts: 'nuts',
+  mustard: 'mustard', sesame: 'sesame', til: 'sesame', gingelly: 'sesame',
+  dairy: 'dairy', milk: 'dairy', curd: 'dairy', ghee: 'dairy', butter: 'dairy', lactose: 'dairy',
+  paneer: 'dairy', cream: 'dairy', buttermilk: 'dairy', yogurt: 'dairy', khoa: 'dairy',
+  gluten: 'gluten', wheat: 'gluten', maida: 'gluten', semolina: 'gluten', rava: 'gluten', barley: 'gluten',
   coconut: 'coconut',
 };
 
@@ -81,16 +84,24 @@ export function normaliseAvoid(words: string[]): string[] {
   return [...out];
 }
 
-/** True when the dish contains something to avoid, by tag or by ingredient name. */
+/** True when the dish contains something to avoid, by tag, computed allergen/diet flag, or ingredient name. */
 export function containsAvoided(item: DinerMenuItem, avoid: string[]): boolean {
   if (avoid.length === 0) return false;
-  const tags = new Set<string>(item.contains);
+  const tags = new Set<string>([
+    ...item.contains,
+    ...item.allergens,
+    ...item.diet_flags,
+  ]);
+  if (tags.has('peanuts') || tags.has('tree_nuts')) {
+    tags.add('nuts');
+  }
   const ingredients = item.ingredients.join(' ').toLowerCase();
   return avoid.some((a) => {
-    if (tags.has(a as never)) return true;
-    if (a === 'nuts') return /\b(cashew|almond|peanut|nut)s?\b/.test(ingredients);
-    if (a === 'dairy') return /\b(milk|curd|ghee|butter|paneer)\b/.test(ingredients);
-    if (a === 'gluten') return /\b(wheat|maida|semolina|rava|bun|parotta)\b/.test(ingredients);
-    return ingredients.includes(a);
+    const norm = a.toLowerCase();
+    if (tags.has(norm)) return true;
+    if (norm === 'nuts') return /\b(cashew|almond|peanut|groundnut|pistachio|walnut|nut)s?\b/.test(ingredients);
+    if (norm === 'dairy') return /\b(milk|curd|ghee|butter|paneer|cream|buttermilk|yogurt|khoa)\b/.test(ingredients);
+    if (norm === 'gluten') return /\b(wheat|maida|semolina|rava|bun|parotta|barley)\b/.test(ingredients);
+    return new RegExp(`\\b${norm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?\\b`).test(ingredients);
   });
 }

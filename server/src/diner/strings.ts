@@ -15,7 +15,7 @@ const S: Record<DinerLanguage, Record<Key, string>> = {
     added: 'Added to your cart: {items}.',
     removed: 'Updated your cart.',
     staff: 'I have called a staff member to your table.',
-    confirm: 'Your cart has {count} items, ₹{total} in all. Tap Place order to send it to the kitchen.',
+    confirm: 'Your cart has {count} {itemsLabel}, ₹{total} in all. Tap Place order to send it to the kitchen.',
     empty: 'Your cart is empty. Tell me what you would like, or ask for a suggestion.',
     status: 'Your order is {stage}.',
     info: '{name}: {description} Main ingredients: {ingredients}. Spice: {spice}.',
@@ -128,5 +128,13 @@ export const DEFAULT_SUGGESTIONS: Record<DinerLanguage, string[]> = {
 
 export function say(lang: DinerLanguage, key: Key, vars: Record<string, string | number> = {}) {
   const template = S[lang]?.[key] ?? S.en[key];
-  return template.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
+  const merged: Record<string, string | number> = { ...vars };
+  if (key === 'confirm') {
+    const count = Number(vars.count ?? 0);
+    merged.itemsLabel = count === 1 ? 'item' : 'items';
+    if (typeof vars.total === 'number') {
+      merged.total = vars.total.toLocaleString('en-IN');
+    }
+  }
+  return template.replace(/\{(\w+)\}/g, (_, k) => String(merged[k] ?? ''));
 }

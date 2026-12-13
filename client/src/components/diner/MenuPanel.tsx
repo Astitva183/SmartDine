@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Minus, Plus, Search, ShieldAlert, X } from 'lucide-react';
 import type { CartSummary, DinerMenuItem, DinerPreferences, ReviewsPayload } from '@smartdine/shared';
 import { useT } from '../../diner/i18n';
@@ -28,6 +28,17 @@ export function MenuPanel({ menu, cart, preferences, reviews, ...on }: MenuPanel
   const { t, allergenWord } = useT();
   const [query, setQuery] = useState('');
   const [quick, setQuick] = useState<Set<Quick>>(() => new Set(preferences.veg_only ? ['veg'] : []));
+  useEffect(() => {
+    setQuick((prev) => {
+      const hasVeg = prev.has('veg');
+      const wantVeg = Boolean(preferences.veg_only);
+      if (hasVeg === wantVeg) return prev;
+      const next = new Set(prev);
+      if (wantVeg) next.add('veg');
+      else next.delete('veg');
+      return next;
+    });
+  }, [preferences.veg_only]);
   const avoid = preferences.avoid ?? [];
   const qty = (id: string) => cart.lines.filter((l) => l.menu_item_id === id).reduce((s, l) => s + l.quantity, 0);
 

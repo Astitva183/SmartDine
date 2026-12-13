@@ -1,4 +1,4 @@
-import type { AssistantReply } from '@smartdine/shared';
+import type { AssistantReply, DinerLanguage } from '@smartdine/shared';
 
 export interface ChatMessage {
   id: string;
@@ -9,6 +9,8 @@ export interface ChatMessage {
   /** The full assistant turn, for cards, questions and the order confirmation */
   reply?: AssistantReply;
   error?: boolean;
+  /** The language it is in, when that differs from the table's (heard in another language) */
+  lang?: DinerLanguage;
 }
 
 export type DinerTab = 'ask' | 'menu' | 'order';

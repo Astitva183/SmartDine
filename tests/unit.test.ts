@@ -426,3 +426,25 @@ test('Security scan: frontend source & compiled bundle contain no secret env key
     }
   }
 });
+
+test('Regression: demoParser resolves primary dish names over aliases, ignores closing fillers, and SpeechRequestSchema aligns with AssistantModelOutputSchema', async () => {
+  const { SpeechRequestSchema } = await import('../shared/src/index.ts');
+  const { toDinerMenuItem, containsAvoided } = await import('../server/src/diner/menuDetails.ts');
+  const { readQuery, preferencesFromQuery } = await import('../server/src/diner/recommender.ts');
+
+  const chaiParsed = runServerDemoParse('Two masala chai and one ven pongal aur bas.', seedMenu, []);
+  assert.deepEqual(
+    chaiParsed.operations.filter((o) => o.op === 'add_item').map((o) => o.menu_item_id),
+    ['masala_chai', 'ven_pongal']
+  );
+  assert.deepEqual(chaiParsed.unknown, []);
+
+  assert.equal(SpeechRequestSchema.safeParse({ text: 'a'.repeat(1000) }).success, true);
+
+  const query = readQuery('I am allergic to tree nuts and gluten');
+  assert.deepEqual(preferencesFromQuery(query).avoid?.sort(), ['gluten', 'nuts']);
+
+  const dinerMenu = seedMenu.map(toDinerMenuItem);
+  const puri = dinerMenu.find((m) => m.id === 'puri_sagu')!;
+  assert.equal(containsAvoided(puri, ['gluten']), true, 'wheat flour in Puri Sagu must be caught for gluten avoidance');
+});

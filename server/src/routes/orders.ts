@@ -24,7 +24,7 @@ export function createOrdersRouter(deps: DinerDeps): Router {
    * A diner may see an order only from the table session that placed it (or joined it):
    * pass ?session_id= (or session_id in the body).
    */
-  async function orderFor(req: Request, res: Response, repo: DinerRepository): Promise<DinerTicket | null> {
+  async function orderFor(req: Request, res: Response, repo: DinerRepository): Promise<{ ticket: DinerTicket; session: NonNullable<Awaited<ReturnType<DinerRepository['getSession']>>> } | null> {
     const ticketId = String(req.params.ticketId);
     const sessionId = String(req.query.session_id ?? req.body?.session_id ?? '');
     if (!isUuid(ticketId) || !isUuid(sessionId)) {
@@ -36,17 +36,17 @@ export function createOrdersRouter(deps: DinerDeps): Router {
       res.status(404).json({ error: 'Order not found for this table.', code: 'ORDER_NOT_FOUND' });
       return null;
     }
-    return ticket;
+    return { ticket, session };
   }
 
   router.get('/:ticketId', async (req, res) => {
     const repo = requireRepo(deps, res);
     if (!repo) return;
     try {
-      const ticket = await orderFor(req, res, repo);
-      if (!ticket) return;
+      const hit = await orderFor(req, res, repo);
+      if (!hit) return;
       const menu = await loadDinerMenu(deps);
-      res.json({ order: toOrderView(ticket, byIdMap(menu), await repo.hasFeedback(ticket.id)) });
+      res.json({ order: toOrderView(hit.ticket, byIdMap(menu), await repo.hasFeedback(hit.ticket.id)) });
     } catch (err) {
       sendError(res, err, 'Failed to load order');
     }
@@ -56,10 +56,10 @@ export function createOrdersRouter(deps: DinerDeps): Router {
     const repo = requireRepo(deps, res);
     if (!repo) return;
     try {
-      const ticket = await orderFor(req, res, repo);
-      if (!ticket) return;
+      const hit = await orderFor(req, res, repo);
+      if (!hit) return;
       const menu = await loadDinerMenu(deps);
-      res.json({ bill: computeBill(ticket, byIdMap(menu), deps.restaurant) });
+      res.json({ bill: computeBill(hit.ticket, byIdMap(menu), deps.restaurant) });
     } catch (err) {
       sendError(res, err, 'Failed to build bill');
     }
@@ -74,15 +74,14 @@ export function createOrdersRouter(deps: DinerDeps): Router {
       return;
     }
     try {
-      const ticket = await orderFor(req, res, repo);
-      if (!ticket) return;
-      const session = await repo.getSession(String(req.body.session_id));
+      const hit = await orderFor(req, res, repo);
+      if (!hit) return;
       const feedback = await repo.addFeedback({
-        ticket_id: ticket.id,
-        session_id: session?.id ?? null,
+        ticket_id: hit.ticket.id,
+        session_id: hit.session.id,
         rating: parsed.data.rating,
         comment: parsed.data.comment.trim(),
-        language: session?.language ?? 'en',
+        language: hit.session.language ?? 'en',
       });
       res.status(201).json({ feedback });
     } catch (err) {
@@ -105,10 +104,10 @@ export function createOrdersRouter(deps: DinerDeps): Router {
       return;
     }
     try {
-      const ticket = await orderFor(req, res, repo);
-      if (!ticket) return;
+      const hit = await orderFor(req, res, repo);
+      if (!hit) return;
       const menu = await loadDinerMenu(deps);
-      const { member, pointsThisOrder } = await repo.optInLoyalty({ phone, name: parsed.data.name, ticket, menuById: byIdMap(menu), restaurant: deps.restaurant });
+      const { member, pointsThisOrder } = await repo.optInLoyalty({ phone, name: parsed.data.name, ticket: hit.ticket, menuById: byIdMap(menu), restaurant: deps.restaurant });
       const status: LoyaltyStatus = {
         phone_masked: maskPhone(phone),
         whatsapp_opt_in: member.whatsapp_opt_in,

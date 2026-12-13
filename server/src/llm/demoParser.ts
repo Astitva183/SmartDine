@@ -108,21 +108,24 @@ function extractQuantity(clause: string): number {
 
 const compiledMenuMatchers = new WeakMap<
   MenuItem[],
-  Array<{ item: MenuItem; regex: RegExp; len: number }>
+  Array<{ item: MenuItem; regex: RegExp; len: number; primary: boolean }>
 >();
 
 function getMenuMatchers(menu: MenuItem[]) {
   const cached = compiledMenuMatchers.get(menu);
   if (cached) return cached;
-  const matchers: Array<{ item: MenuItem; regex: RegExp; len: number }> = [];
+  const matchers: Array<{ item: MenuItem; regex: RegExp; len: number; primary: boolean }> = [];
   for (const item of menu) {
-    const candidates = [item.name.toLowerCase(), ...item.aliases.map((a) => a.toLowerCase())];
-    for (const alias of candidates) {
+    const candidates = [
+      { text: item.name.toLowerCase(), primary: true },
+      ...item.aliases.map((a) => ({ text: a.toLowerCase(), primary: false })),
+    ];
+    for (const { text: alias, primary } of candidates) {
       const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      matchers.push({ item, regex: new RegExp(`\\b${escaped}\\b`, 'i'), len: alias.length });
+      matchers.push({ item, regex: new RegExp(`\\b${escaped}\\b`, 'i'), len: alias.length, primary });
     }
   }
-  matchers.sort((a, b) => b.len - a.len);
+  matchers.sort((a, b) => b.len - a.len || Number(b.primary) - Number(a.primary));
   compiledMenuMatchers.set(menu, matchers);
   return matchers;
 }
@@ -260,7 +263,7 @@ export function runServerDemoParse(
   for (const clause of resolvedClauses) {
     if (!clause || /^(uh|um|madri|dena|beku)$/i.test(clause)) continue;
 
-    if (/^\b(remove|cancel|delete)\b/i.test(clause)) {
+    if (/^(?:please\s+)?\b(remove|cancel|delete)\b/i.test(clause)) {
       const matched = findMenuMatch(clause, menu);
       if (matched) {
         const line = currentOrder.find(
@@ -362,7 +365,10 @@ export function runServerDemoParse(
       );
       if (unknownMatch) {
         unknown.push(unknownMatch[1].toLowerCase());
-      } else if (clause.length > 2 && !/^(uh|um|ok|okay|please|anna|bhaiya)$/i.test(clause)) {
+      } else if (
+        clause.length > 2 &&
+        !/^(uh|um|ok|okay|please|anna|bhaiya|bas|bas itna|that'?s all|thats all|that'?s it|thats it|nothing else|done)[.!?]*$/i.test(clause)
+      ) {
         unknown.push(clause);
       }
       continue;

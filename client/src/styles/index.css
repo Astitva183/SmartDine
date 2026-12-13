@@ -308,3 +308,49 @@ html[data-intro="on"] [data-hero-title] {
   background-size: auto, 56px 56px;
   background-attachment: scroll, fixed;
 }
+
+/*
+ * Page tone: the landing page has one background that changes colour as you scroll
+ * (see components/home/PageTone.tsx). Sections read these instead of fixed colours,
+ * so the text turns with the wall behind it. The defaults are the light steel tone.
+ */
+@utility page-tone {
+  --page-bg: #E8ECE8;
+  --page-fg: #0F2A1D;
+  --page-muted: #3D5247;
+  --page-accent: #145A33;
+  --page-soft: rgba(15, 42, 29, 0.07);
+  --page-strong: rgba(15, 42, 29, 0.13);
+  --page-line: rgba(15, 42, 29, 0.16);
+  --page-dark: 0;
+  color: var(--page-fg);
+}
+@utility text-page {
+  color: var(--page-fg);
+}
+@utility text-page-muted {
+  color: var(--page-muted);
+}
+@utility text-page-accent {
+  color: var(--page-accent);
+}
+@utility bg-page-soft {
+  background-color: var(--page-soft);
+}
+@utility bg-page-strong {
+  background-color: var(--page-strong);
+}
+@utility ring-page {
+  --tw-ring-color: var(--page-line);
+}
+@utility border-page {
+  border-color: var(--page-line);
+}
+@utility decoration-page {
+  text-decoration-color: var(--page-line);
+}
+/* Hollow letters for the moving dish ribbon */
+@utility text-hollow {
+  color: transparent;
+  -webkit-text-stroke: 1.5px var(--page-fg);
+}

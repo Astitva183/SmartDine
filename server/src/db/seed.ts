@@ -58,14 +58,25 @@ export async function seedMenuItems(
  */
 export async function syncMenuDetails(supabase: SupabaseClient): Promise<boolean> {
   const raw = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'data', 'menu_details.json'), 'utf-8')) as Record<string, Record<string, unknown>>;
-  for (const [id, details] of Object.entries(raw)) {
-    if (id.startsWith('_')) continue;
-    const { error } = await supabase.from('menu_items').update(details).eq('id', id);
-    if (error) {
-      if (/column|schema cache|does not exist/i.test(error.message)) return false;
-      throw new Error(`Failed to sync details for ${id}: ${error.message}`);
-    }
+  const entries = Object.entries(raw).filter(([id]) => !id.startsWith('_'));
+  if (entries.length === 0) return true;
+
+  // Probe the first item so a missing migration short-circuits in one query instead of N
+  const [firstId, firstDetails] = entries[0];
+  const { error: firstErr } = await supabase.from('menu_items').update(firstDetails).eq('id', firstId);
+  if (firstErr) {
+    if (/column|schema cache|does not exist/i.test(firstErr.message)) return false;
+    throw new Error(`Failed to sync details for ${firstId}: ${firstErr.message}`);
   }
+
+  await Promise.all(
+    entries.slice(1).map(async ([id, details]) => {
+      const { error } = await supabase.from('menu_items').update(details).eq('id', id);
+      if (error) {
+        throw new Error(`Failed to sync details for ${id}: ${error.message}`);
+      }
+    })
+  );
   return true;
 }
 
