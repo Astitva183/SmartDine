@@ -17,7 +17,7 @@ import type { ReviewsPayload } from '@smartdine/shared';
 import { ReviewCard } from '../diner/ReviewCard';
 import { Stars } from '../diner/DishBits';
 import { SteelPlate } from '../ui/SteelPlate';
-import { Caret, useTyped } from './ScrollType';
+import { TypedText, useTyped } from './ScrollType';
 
 /*
  * One scroll story per section of the landing page, each drawn from what that section says:
@@ -65,10 +65,11 @@ const LOSSES = [
 /** A handwritten ticket carried from table to kitchen; each note that falls off becomes a cost. */
 export function LostTicket() {
   const ref = useRef<HTMLDivElement>(null);
-  const p = useStory(ref, ['start 0.8', 'end 0.65']);
+  const p = useStory(ref, ['start 0.9', 'start 0.15']);
   // The ticket's centre crosses the row: over each figure's column as its note falls
   const centre = useTransform(p, [0.05, 0.85], [8, 92], { clamp: true });
-  const left = useMotionTemplate`calc(${centre}% - var(--slip) / 2)`;
+  // Kept inside the row on narrow screens
+  const left = useMotionTemplate`clamp(0px, calc(${centre}% - var(--slip) / 2), calc(100% - var(--slip)))`;
   const bob = useTransform(p, (v) => Math.sin(v * 38) * 3);
   const arrived = useSeg(p, 0.86, 0.92);
   const arrivedScale = useTransform(arrived, [0, 0.7, 1], [0.4, 1.1, 1]);
@@ -227,12 +228,17 @@ function ScreenCard({ p, index, to, Icon, name, text, at }: (typeof SCREENS)[num
   const color = useTransform(lit, [0, 1], [CHALK, INK]);
   const muted = useTransform(lit, [0, 1], ['rgba(238,242,234,0.7)', 'rgba(15,42,29,0.72)']);
   const bump = useTransform(lit, [0, 0.6, 1], [1, 1.03, 1]);
+  // The floor's bell rings when the order reaches it
+  const ringT = useSeg(p, at, at + 0.1);
+  const ring = useTransform(ringT, (v) => (index === 1 ? Math.sin(v * Math.PI * 6) * 18 * (1 - v) : 0));
   return (
     <motion.div style={{ scale: bump }}>
       <Link to={to} className="group relative flex min-h-64 flex-col justify-between overflow-hidden rounded-[30px] bg-page-soft p-7 ring-1 ring-page">
         <motion.span aria-hidden="true" style={{ opacity: lit }} className="absolute inset-0 bg-turmeric" />
         <motion.div style={{ color }} className="relative flex items-start justify-between gap-3">
-          <Icon className="h-7 w-7 shrink-0" aria-hidden="true" />
+          <motion.span style={{ rotate: ring }} className="origin-top shrink-0">
+            <Icon className="h-7 w-7" aria-hidden="true" />
+          </motion.span>
           <div aria-hidden="true" className="min-h-[4.5rem]">
             {index === 0 && <TableScene p={p} at={at} />}
             {index === 1 && <FloorScene p={p} at={at} />}
@@ -262,24 +268,17 @@ function TableScene({ p, at }: { p: MotionValue<number>; at: number }) {
   const opacity = useSeg(p, at - 0.03, at);
   return (
     <motion.p style={{ opacity }} className="max-w-[13rem] rounded-2xl rounded-br-md bg-ink px-3 py-2 text-sm font-semibold text-steel">
-      {said.slice(0, n)}
-      <Caret done={n >= said.length} />
-      <span className="invisible">{said.slice(n)}</span>
+      <TypedText text={said} n={n} />
     </motion.p>
   );
 }
 
-/** The bell rings and a slip says which table ordered */
+/** A slip says which table ordered */
 function FloorScene({ p, at }: { p: MotionValue<number>; at: number }) {
-  const t = useSeg(p, at, at + 0.1);
-  const ring = useTransform(t, (v) => Math.sin(v * Math.PI * 6) * 18 * (1 - v));
   const slip = useSeg(p, at + 0.02, at + 0.08);
   const x = useTransform(slip, [0, 1], [30, 0]);
   return (
     <div className="flex items-center gap-2">
-      <motion.span style={{ rotate: ring, opacity: slip }} className="origin-top">
-        <BellRing className="h-5 w-5" />
-      </motion.span>
       <motion.span style={{ opacity: slip, x }} className="rounded-full bg-ink px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-steel">
         Table 4 ordered
       </motion.span>
@@ -416,7 +415,8 @@ function Carried({ stage }: { stage: number }) {
 /** One spoken order, carried along the line, changing shape at each stop. */
 export function OrderTrip() {
   const ref = useRef<HTMLOListElement>(null);
-  const p = useStory(ref, ['start 0.85', 'end 0.4']);
+  // The page ends soon after this section, so the trip must finish while it is still low on screen
+  const p = useStory(ref, ['start 0.95', 'start 0.62']);
   const wide = useMedia('(min-width: 768px)');
   const reduce = useReducedMotion();
   const along = useTransform(p, [0.08, 0.86], [0, 4], { clamp: true });

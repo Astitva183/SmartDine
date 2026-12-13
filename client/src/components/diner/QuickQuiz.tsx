@@ -69,7 +69,10 @@ export function QuickQuiz({ menuById, preferences, busy, onDone, onSkip }: {
     setIdx(i);
     setFurthest((f) => Math.max(f, i));
   };
-  /** After an answer: on to the next question */
+  /**
+   * After an answer: on to the next question still open. Coming back to change an earlier
+   * answer returns the diner to where they were, past the ones already answered or skipped.
+   */
   const advance = (from: Step, list = steps) => {
     setSkipped((s) => {
       const n = new Set(s);
@@ -77,7 +80,9 @@ export function QuickQuiz({ menuById, preferences, busy, onDone, onSkip }: {
       return n;
     });
     const i = list.indexOf(from);
-    if (i < list.length - 1) goTo(i + 1);
+    if (i >= list.length - 1) return;
+    const open = list.findIndex((s, j) => j > i && !answered[s] && !skipped.has(s));
+    goTo(open === -1 ? list.length - 1 : open);
   };
 
   const finish = ({ none = false, skipAllergy = false } = {}) => {
@@ -157,11 +162,11 @@ export function QuickQuiz({ menuById, preferences, busy, onDone, onSkip }: {
         </button>
       </div>
 
-      {/* Progress: one segment per question. Answered ones are leaf, skipped ones faint; tap one to go back to it */}
+      {/* Progress: one segment per question. Answered ones are leaf, skipped ones hollow; tap one to go back to it */}
       <div className="mt-2 flex items-center gap-1.5">
         {steps.map((s, i) => {
           const reachable = i <= furthest && i !== at;
-          const tone = i === at ? 'bg-turmeric' : answered[s] ? 'bg-leaf' : skipped.has(s) ? 'bg-ink/20' : 'bg-steel-3';
+          const tone = i === at ? 'bg-turmeric' : answered[s] ? 'bg-leaf' : skipped.has(s) ? 'bg-transparent ring-1 ring-inset ring-ink-3/70' : 'bg-steel-3';
           return (
             <button
               key={s}

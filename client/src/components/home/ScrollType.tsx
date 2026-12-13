@@ -18,9 +18,7 @@ export function ScrubText({ text, as = 'h2', className = '' }: { text: string; a
     <Tag ref={ref} className={className}>
       <span className="sr-only">{text}</span>
       <span aria-hidden="true">
-        {text.slice(0, n)}
-        <Caret done={n >= text.length} />
-        <span className="invisible">{text.slice(n)}</span>
+        <TypedText text={text} n={n} />
       </span>
     </Tag>
   );
@@ -49,6 +47,20 @@ export function useTyped(text: string, go: boolean, instant = false, speed = 1) 
     return () => window.clearTimeout(timer);
   }, [text, go, instant, speed]);
   return n;
+}
+
+/** Typed letters, the caret glued to the last one, and the rest held invisibly so lines never move */
+export function TypedText({ text, n }: { text: string; n: number }) {
+  return (
+    <>
+      {text.slice(0, Math.max(0, n - 1))}
+      <span className="whitespace-nowrap">
+        {n > 0 ? text[n - 1] : ''}
+        <Caret done={n >= text.length} />
+      </span>
+      <span className="invisible">{text.slice(n)}</span>
+    </>
+  );
 }
 
 /** A thin caret that sits between typed and untyped text without taking any room */
