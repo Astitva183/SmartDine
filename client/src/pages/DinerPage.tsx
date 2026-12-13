@@ -22,6 +22,7 @@ import { ApiError } from '../lib/api';
 import * as api from '../lib/dinerApi';
 import { AllergiesSheet } from '../components/diner/AllergiesSheet';
 import { AssistantPanel } from '../components/diner/AssistantPanel';
+import type { QuizResult } from '../components/diner/QuickQuiz';
 import { BillSheet } from '../components/diner/BillSheet';
 import { DishSheet } from '../components/diner/DishSheet';
 import { PhotoViewer } from '../components/diner/PhotoViewer';
@@ -33,6 +34,8 @@ import { ServiceSheet } from '../components/diner/ServiceSheet';
 import { avoids, dishConflicts, rupees } from '../components/diner/DishBits';
 import { Sheet } from '../components/ui/Sheet';
 import { LiveBackdrop } from '../components/ui/LiveBackdrop';
+import { DishCloud } from '../components/diner/DishCloud';
+import { useInPhoneFrame, usePhoneScene } from '../components/ui/PhoneFrame';
 
 const RESTAURANT = 'Namma Darshini';
 const POLL_MS = 5000;
@@ -48,7 +51,11 @@ function errorText(err: unknown) {
   return err instanceof Error ? err.message : 'Something went wrong. Try again.';
 }
 
+const sameNotes = (a: string[], b: string[]) =>
+  a.length === b.length && [...a].map((m) => m.toLowerCase()).sort().join('|') === [...b].map((m) => m.toLowerCase()).sort().join('|');
+
 export function DinerPage() {
+  const inPhone = useInPhoneFrame();
   const { tableNumber } = useParams();
   const [search] = useSearchParams();
   const table = Number(tableNumber);
@@ -310,14 +317,17 @@ export function DinerPage() {
     if (voiceReplies) void playSpeech(id, reply.reply, sessionId, other);
   };
 
-  const send = async (text: string, via: 'text' | 'chip') => {
+  /** language: what the diner was heard speaking, so the reply follows it (spoken, then checked) */
+  const send = async (text: string, via: 'text' | 'chip' | 'voice', language?: DinerLanguage) => {
     if (!session || thinkingRef.current) return;
     stopSpeech();
-    setMessages((m) => [...m, { id: mid(), role: 'diner', text, via }]);
+    const other = language && language !== lang ? language : undefined;
+    setMessages((m) => [...m, { id: mid(), role: 'diner', text, via, lang: other }]);
     thinkingRef.current = true;
     setThinking(true);
     try {
-      const reply = await runSessionMutation(() => api.askAssistant(session.id, text, { via }));
+      await syncCartNow();
+      const reply = await runSessionMutation(() => api.askAssistant(session.id, text, { via, language }));
       finishTurn(reply, session.id);
     } catch (err) {
       setMessages((m) => [...m, { id: mid(), role: 'assistant', text: errorText(err), error: true }]);
@@ -327,24 +337,11 @@ export function DinerPage() {
     }
   };
 
-  const sendVoice = async (audio: Blob) => {
-    if (!session || thinkingRef.current) return;
+  /** Speech to text only: the words go into the text box for the diner to check, then send. */
+  const transcribe = (audio: Blob) => {
+    if (!session) return Promise.reject(new Error('The table is not open.'));
     stopSpeech();
-    const pending = mid();
-    setMessages((m) => [...m, { id: pending, role: 'diner', text: '…', via: 'voice' }]);
-    thinkingRef.current = true;
-    setThinking(true);
-    try {
-      const reply = await runSessionMutation(() => api.askAssistantByVoice(session.id, audio, false, anyLanguage));
-      const other = reply.language && reply.language !== lang ? reply.language : undefined;
-      setMessages((m) => m.map((x) => (x.id === pending ? { ...x, text: reply.heard || '…', lang: other } : x)));
-      finishTurn(reply, session.id);
-    } catch (err) {
-      setMessages((m) => [...m.filter((x) => x.id !== pending), { id: mid(), role: 'assistant', text: errorText(err), error: true }]);
-    } finally {
-      thinkingRef.current = false;
-      setThinking(false);
-    }
+    return api.transcribe(session.id, audio, anyLanguage);
   };
 
   /** The diner starts the chat over: the welcome card comes back, the cart and allergies stay. */
@@ -381,7 +378,15 @@ export function DinerPage() {
 
   const commitAdd = async (id: string, quantity = 1, modifiers: string[] = []) => {
     if (!session) return;
+    // Already in the cart with the same notes: just raise the quantity, instantly
+    const same = viewRef.current?.cart.lines.find((l) => l.menu_item_id === id && sameNotes(l.modifiers, modifiers));
+    if (same) {
+      setQty(same.line_id, same.quantity + quantity);
+      showToast(`${t.added}: ${quantity > 1 ? `${quantity} × ` : ''}${same.name}`);
+      return;
+    }
     try {
+      await syncCartNow();
       await enqueueCartOp(() =>
         runSessionMutation(async () => {
           const next = await api.addToCart(session.id, id, quantity, modifiers);
@@ -395,25 +400,77 @@ export function DinerPage() {
     }
   };
 
-  const setQty = async (lineId: string, qty: number) => {
-    if (!session || !viewRef.current) return;
-    try {
-      await enqueueCartOp(() =>
-        runSessionMutation(async () => {
-          const current = viewRef.current;
-          if (!current) return;
-          const lines = current.cart.lines
-            .map((l) => ({ line_id: l.line_id, menu_item_id: l.menu_item_id, quantity: l.line_id === lineId ? qty : l.quantity, modifiers: l.modifiers }))
-            .filter((l) => l.quantity > 0);
-          const next = await api.replaceCart(session.id, lines);
-          viewRef.current = next;
-          setView(next);
-        })
-      );
-    } catch (err) {
-      showToast(errorText(err), 'bad');
-    }
+  /*
+   * Quantity changes show at once. The cart is saved a moment after the last tap, so a run
+   * of taps becomes one request; until it is saved, polling leaves the cart alone.
+   */
+  const cartSyncRef = useRef<{ dirty: boolean; timer: number | null; version: number; inFlight: Promise<void> | null }>({ dirty: false, timer: null, version: 0, inFlight: null });
+
+  const syncCartNow = useCallback((): Promise<void> => {
+    const sync = cartSyncRef.current;
+    if (sync.timer !== null) window.clearTimeout(sync.timer);
+    sync.timer = null;
+    if (!sync.dirty) return sync.inFlight ?? Promise.resolve();
+    sync.dirty = false;
+    const version = sync.version;
+    const sessionId = viewRef.current?.session.id;
+    const run = enqueueCartOp(() =>
+      runSessionMutation(async () => {
+        const latest = viewRef.current;
+        if (!latest || !sessionId) return;
+        const lines = latest.cart.lines.map((l) => ({ line_id: l.line_id, menu_item_id: l.menu_item_id, quantity: l.quantity, modifiers: l.modifiers }));
+        const next = await api.replaceCart(sessionId, lines);
+        // A newer tap is already queued: keep what the diner sees and let that save land
+        if (version !== sync.version) return;
+        viewRef.current = next;
+        setView(next);
+      })
+    )
+      .catch(async (err) => {
+        showToast(errorText(err), 'bad');
+        if (!sessionId) return;
+        try {
+          const fresh = await api.getSession(sessionId);
+          viewRef.current = fresh;
+          setView(fresh);
+        } catch {
+          // The next poll restores the cart
+        }
+      })
+      .finally(() => {
+        pendingMutationsRef.current = Math.max(0, pendingMutationsRef.current - 1);
+        if (sync.inFlight === run) sync.inFlight = null;
+      });
+    sync.inFlight = run;
+    return run;
+  }, [enqueueCartOp, runSessionMutation, showToast]);
+
+  const setQty = (lineId: string, qty: number) => {
+    const current = viewRef.current;
+    if (!current) return;
+    const quantity = Math.max(0, Math.min(50, qty));
+    const lines = current.cart.lines
+      .map((l) => (l.line_id === lineId ? { ...l, quantity, line_total: l.unit_price * quantity } : l))
+      .filter((l) => l.quantity > 0);
+    const next: SessionView = {
+      ...current,
+      cart: { lines, item_count: lines.reduce((n, l) => n + l.quantity, 0), subtotal: lines.reduce((n, l) => n + l.line_total, 0) },
+      session: { ...current.session, cart: lines.map((l) => ({ line_id: l.line_id, menu_item_id: l.menu_item_id, quantity: l.quantity, modifiers: l.modifiers })) },
+    };
+    viewRef.current = next;
+    setView(next);
+
+    const sync = cartSyncRef.current;
+    sync.version += 1;
+    viewEpochRef.current += 1;
+    if (!sync.dirty) pendingMutationsRef.current += 1;
+    sync.dirty = true;
+    if (sync.timer !== null) window.clearTimeout(sync.timer);
+    sync.timer = window.setTimeout(() => void syncCartNow(), 350);
   };
+
+  // Save a waiting cart change before the page goes away
+  useEffect(() => () => void syncCartNow(), [syncCartNow]);
 
   const decrement = (menuItemId: string) => {
     const line = [...(viewRef.current?.cart.lines ?? [])].reverse().find((l) => l.menu_item_id === menuItemId);
@@ -423,6 +480,7 @@ export function DinerPage() {
   const saveNote = async (note: string) => {
     if (!session) return;
     try {
+      await syncCartNow();
       await enqueueCartOp(() =>
         runSessionMutation(async () => {
           const next = await api.updateSession(session.id, { order_note: note });
@@ -439,6 +497,7 @@ export function DinerPage() {
     if (!session || placing) return;
     setPlacing(true);
     try {
+      await syncCartNow();
       await enqueueCartOp(() =>
         runSessionMutation(async () => {
           const placed = await api.placeOrder(session.id, noteOverride);
@@ -477,6 +536,24 @@ export function DinerPage() {
       showToast(errorText(err), 'bad');
     } finally {
       setRequestBusy(null);
+    }
+  };
+
+  /** The quick questions at the start: keep the answers for the whole table, then ask for dishes that fit. */
+  const [quizBusy, setQuizBusy] = useState(false);
+  const finishQuiz = async ({ preferences: p, message }: QuizResult) => {
+    if (!session || quizBusy) return;
+    setQuizBusy(true);
+    try {
+      const next = await runSessionMutation(() =>
+        api.updateSession(session.id, { preferences: p })
+      );
+      setView(next);
+      await send(message, 'chip');
+    } catch (err) {
+      showToast(errorText(err), 'bad');
+    } finally {
+      setQuizBusy(false);
     }
   };
 
@@ -526,6 +603,9 @@ export function DinerPage() {
     setPhase('welcome');
   };
 
+  // On desktop the wall is drawn outside the phone frame: tell it which tab is open (the light wall during the dark welcome)
+  usePhoneScene(phase === 'welcome' || !view ? 'ask' : tab);
+
   /* ------------------------------ render ------------------------------ */
 
   if (phase === 'loading') {
@@ -571,7 +651,9 @@ export function DinerPage() {
     <LangContext.Provider value={lang}>
       <div className="relative isolate min-h-[100dvh] pb-[calc(5rem+env(safe-area-inset-bottom))]" lang={lang}>
         {/* Each tab has its own wall: sound rings to talk, steel plates for the menu, ticket rows for the order */}
-        <LiveBackdrop scene={tab} />
+        {!inPhone && <LiveBackdrop scene={tab} />}
+        {/* The floating dishes fill a wide screen's margins; inside the desktop phone there are none */}
+        {!inPhone && <DishCloud />}
         {/* Coming in from the language board: the header drops in, the tabs rise from the bottom */}
         <motion.header
           initial={{ y: -80, opacity: 0 }}
@@ -590,7 +672,7 @@ export function DinerPage() {
             </button>
             <button type="button" onClick={() => setSheet('service')} aria-label={t.callStaff} className="inline-flex h-11 items-center gap-1.5 rounded-2xl bg-turmeric px-3.5 font-bold text-ink">
               <BellRing className="h-5 w-5" aria-hidden="true" />
-              <span className="hidden min-[400px]:inline">{t.callStaff}</span>
+              <span className={inPhone ? 'hidden' : 'hidden min-[400px]:inline'}>{t.callStaff}</span>
             </button>
           </div>
         </motion.header>
@@ -641,7 +723,9 @@ export function DinerPage() {
                 })
               }
               onSend={send}
-              onVoice={sendVoice}
+              onTranscribe={transcribe}
+              onQuizDone={(r) => void finishQuiz(r)}
+              quizBusy={quizBusy}
               onVoiceError={(msg) => showToast(msg, 'bad')}
               onAdd={(id) => add(id)}
               onOpenDish={setDishId}

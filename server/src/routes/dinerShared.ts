@@ -61,11 +61,14 @@ export function staffOnly(env: ServerEnv) {
 }
 
 export async function buildSessionView(deps: DinerDeps, repo: DinerRepository, session: TableSession, menu?: DinerMenuItem[]): Promise<SessionView> {
-  const byId = byIdMap(menu ?? (await loadDinerMenu(deps)));
-  let order: SessionView['order'] = null;
-  if (session.ticket_id) {
-    const ticket = await repo.getTicket(session.ticket_id);
-    if (ticket) order = toOrderView(ticket, byId, await repo.hasFeedback(ticket.id));
-  }
+  const ticketId = session.ticket_id;
+  // Menu, ticket and feedback are independent reads: fetch them together
+  const [menuItems, ticket, feedback] = await Promise.all([
+    menu ?? loadDinerMenu(deps),
+    ticketId ? repo.getTicket(ticketId) : Promise.resolve(null),
+    ticketId ? repo.hasFeedback(ticketId) : Promise.resolve(false),
+  ]);
+  const byId = byIdMap(menuItems);
+  const order: SessionView['order'] = ticket ? toOrderView(ticket, byId, feedback) : null;
   return { session, cart: summariseCart(session.cart, byId), order };
 }

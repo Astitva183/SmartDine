@@ -51,7 +51,7 @@ export function getSession(id: string, signal?: AbortSignal) {
   return requestJson<SessionView>(`/api/sessions/${id}`, { signal });
 }
 
-export function updateSession(id: string, patch: { language?: DinerLanguage; order_note?: string; preferences?: DinerPreferences & { max_spice?: 0 | 1 | 2 | null; budget?: number | null } }) {
+export function updateSession(id: string, patch: { language?: DinerLanguage; order_note?: string; preferences?: Omit<DinerPreferences, 'max_spice' | 'budget'> & { max_spice?: 0 | 1 | 2 | null; budget?: number | null } }) {
   return requestJson<SessionView>(`/api/sessions/${id}`, json(patch, 'PATCH'));
 }
 
@@ -67,11 +67,25 @@ export function addToCart(id: string, menu_item_id: string, quantity: number, mo
   return requestJson<SessionView>(`/api/sessions/${id}/cart/items`, json({ menu_item_id, quantity, modifiers }));
 }
 
-export function askAssistant(id: string, message: string, opts: { via?: 'text' | 'chip'; speak?: boolean } = {}) {
+export function askAssistant(id: string, message: string, opts: { via?: 'text' | 'chip' | 'voice'; speak?: boolean; language?: DinerLanguage } = {}) {
   return requestJson<AssistantReply>(`/api/sessions/${id}/assistant`, {
-    ...json({ message, via: opts.via, speak: opts.speak }),
+    ...json({ message, via: opts.via, speak: opts.speak, language: opts.language }),
     timeoutMs: 30_000,
     timeoutMessage: 'The assistant took too long to answer. Try again.',
+  });
+}
+
+/** Speech to text only, for the diner to check and edit before sending. auto: Sarvam detects the language. */
+export function transcribe(id: string, audio: Blob, auto: boolean) {
+  const form = new FormData();
+  const ext = audio.type.includes('mp4') ? 'm4a' : audio.type.includes('ogg') ? 'ogg' : 'webm';
+  form.append('audio', audio, `diner.${ext}`);
+  form.append('auto', String(auto));
+  return requestJson<{ text: string; language: DinerLanguage }>(`/api/sessions/${id}/transcribe`, {
+    method: 'POST',
+    body: form,
+    timeoutMs: 40_000,
+    timeoutMessage: 'Listening took too long. Try again, or type your question.',
   });
 }
 

@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
-import { Check, Globe, Leaf, Mic, Pencil, Plus, SendHorizontal, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
-import { DINER_LANGUAGE_INFO, type AssistantReply, type CartSummary, type DinerMenuItem, type DinerPreferences, type DishRecommendation } from '@smartdine/shared';
+import { Check, Globe, Leaf, Loader2, Mic, Plus, SendHorizontal, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { DINER_LANGUAGE_INFO, type AssistantReply, type DinerLanguage, type CartSummary, type DinerMenuItem, type DinerPreferences, type DishRecommendation } from '@smartdine/shared';
 import { SD_MOTION } from '../../design-system/tokens';
 import { fill, timeGreeting, useT } from '../../diner/i18n';
 import type { ChatMessage } from '../../diner/types';
 import { useRecorder } from '../../lib/useRecorder';
 import { SteelPlate } from '../ui/SteelPlate';
+import { scrollPageToEnd } from '../ui/PhoneFrame';
 import { VoiceWaveform } from '../ui/VoiceWaveform';
 import { AllergenTags, SpiceMeter, VegMark, dishConflicts, rupees } from './DishBits';
+import { QuickQuiz, type QuizResult } from './QuickQuiz';
 
 interface AssistantPanelProps {
   tableNumber: number;
@@ -23,8 +25,9 @@ interface AssistantPanelProps {
   placing: boolean;
   hasOrder: boolean;
   onToggleVoice: () => void;
-  onSend: (text: string, via: 'text' | 'chip') => void;
-  onVoice: (audio: Blob) => void;
+  onSend: (text: string, via: 'text' | 'chip' | 'voice', language?: DinerLanguage) => void;
+  /** Speech to text only; the words land in the text box to be checked before sending */
+  onTranscribe: (audio: Blob) => Promise<{ text: string; language: DinerLanguage }>;
   onVoiceError: (message: string) => void;
   onAdd: (menuItemId: string) => void;
   onOpenDish: (menuItemId: string) => void;
@@ -37,6 +40,9 @@ interface AssistantPanelProps {
   onToggleAnyLanguage: () => void;
   clearing: boolean;
   onClearChat: () => void;
+  /** The quick questions were answered: save them as the table's preferences, then ask */
+  onQuizDone: (result: QuizResult) => void;
+  quizBusy: boolean;
 }
 
 /** Recommendations, plus the dish the diner asked about so they can open or add it. */
@@ -102,37 +108,84 @@ function Avatar() {
 }
 
 export function AssistantPanel(props: AssistantPanelProps) {
-  const { t, avoidWord } = useT();
+  const { t, avoidWord, lang } = useT();
   const { messages, thinking, suggestions, menuById, cart, preferences } = props;
   const [draft, setDraft] = useState('');
-  const [editing, setEditing] = useState(false);
+  // Set while the box holds words that were spoken: the language they were heard in
+  const [spoken, setSpoken] = useState<DinerLanguage | null>(null);
+  const [writing, setWriting] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
-  const endRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const recorder = useRecorder(props.onVoice, props.onVoiceError);
+  // Skipping the quick questions holds for the visit, even if the chat is cleared
+  const skipKey = `smartdine.quizSkipped.${props.tableNumber}`;
+  const [quizSkipped, setQuizSkipped] = useState(() => {
+    try {
+      return sessionStorage.getItem(skipKey) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const skipQuiz = () => {
+    setQuizSkipped(true);
+    try {
+      sessionStorage.setItem(skipKey, '1');
+    } catch {
+      /* private mode: skip for this screen only */
+    }
+  };
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  // The box grows with what is in it, up to five lines, so a long spoken sentence can be read and edited whole
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 136)}px`;
+  }, [draft]);
+
+  /** Spoken words go into the box, after anything already there, ready to edit and send. */
+  const onAudio = async (audio: Blob) => {
+    setWriting(true);
+    try {
+      const { text, language } = await props.onTranscribe(audio);
+      setDraft((d) => (d.trim() ? `${d.trim()} ${text}` : text).slice(0, 500));
+      setSpoken(language);
+      requestAnimationFrame(() => {
+        const el = inputRef.current;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      });
+    } catch (err) {
+      props.onVoiceError(err instanceof Error ? err.message : 'Could not hear that. Please try again.');
+    } finally {
+      setWriting(false);
+    }
+  };
+  const recorder = useRecorder((blob) => void onAudio(blob), props.onVoiceError);
   const qtyInCart = (id: string) => cart.lines.filter((l) => l.menu_item_id === id).reduce((s, l) => s + l.quantity, 0);
 
+  /*
+   * Keep the newest message in view. The composer and tab bar are fixed over the bottom of
+   * the screen, so scroll the page to its very end (past the padding they cover), not just
+   * to the last message, which would leave it hidden behind them. Coming back to this tab
+   * jumps there at once; a new message scrolls smoothly.
+   */
+  const firstScroll = useRef(true);
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    const behavior: ScrollBehavior = firstScroll.current ? 'auto' : 'smooth';
+    firstScroll.current = false;
+    const frame = requestAnimationFrame(() => scrollPageToEnd(behavior));
+    return () => cancelAnimationFrame(frame);
   }, [messages.length, thinking]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
     if (!text || thinking) return;
-    props.onSend(text, 'text');
+    if (spoken) props.onSend(text, 'voice', spoken);
+    else props.onSend(text, 'text');
     setDraft('');
-    setEditing(false);
-  };
-
-  /** Speech can be misheard: put what was heard in the box to correct it and send it again. */
-  const editHeard = (text: string) => {
-    setDraft(text);
-    setEditing(true);
-    requestAnimationFrame(() => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    });
+    setSpoken(null);
   };
 
   const prefChips: string[] = [
@@ -142,6 +195,7 @@ export function AssistantPanel(props: AssistantPanelProps) {
     ...(preferences.avoid ?? []).map(avoidWord),
   ];
   const firstVisit = !messages.some((m) => m.role === 'diner');
+  const quizOn = firstVisit && !quizSkipped && (!thinking || props.quizBusy);
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
   const chips = lastAssistant?.reply?.question?.options?.length ? [] : (lastAssistant?.reply?.suggestions?.length ? lastAssistant.reply.suggestions : suggestions);
 
@@ -162,7 +216,7 @@ export function AssistantPanel(props: AssistantPanelProps) {
                 props.onClearChat();
                 setConfirmClear(false);
                 setDraft('');
-                setEditing(false);
+                setSpoken(null);
               }}
               className="h-9 rounded-full bg-kumkum px-4 text-sm font-bold text-paper disabled:opacity-60"
             >
@@ -217,7 +271,7 @@ export function AssistantPanel(props: AssistantPanelProps) {
         </button>
       )}
 
-      <ol className="flex flex-col gap-5 px-4 pt-4 pb-44" aria-live="polite" aria-relevant="additions">
+      <ol className="flex flex-col gap-5 px-4 pt-4 pb-20" aria-live="polite" aria-relevant="additions">
         {firstVisit && <WelcomeCard tableNumber={props.tableNumber} menuById={menuById} preferences={preferences} onOpenDish={props.onViewPhoto} anyLanguage={props.anyLanguage} />}
         {messages.map((m) =>
           m.role === 'diner' ? (
@@ -230,17 +284,6 @@ export function AssistantPanel(props: AssistantPanelProps) {
                 </span>
               )}
               <p className="max-w-[85%] rounded-[22px] rounded-br-md bg-ink px-4 py-2.5 text-[1.02rem] leading-snug text-steel">{m.text}</p>
-              {m.via === 'voice' && m.text !== '…' && (
-                <button
-                  type="button"
-                  onClick={() => editHeard(m.text)}
-                  disabled={thinking}
-                  className="mt-1 inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-ink-2 hover:bg-paper disabled:opacity-50"
-                >
-                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                  {t.editHeard}
-                </button>
-              )}
             </motion.li>
           ) : (
             <motion.li key={m.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={SD_MOTION.card} className="flex gap-2.5">
@@ -349,7 +392,8 @@ export function AssistantPanel(props: AssistantPanelProps) {
             </motion.li>
           )
         )}
-        {firstVisit && !thinking && (
+        {quizOn && <QuickQuiz menuById={menuById} preferences={preferences} busy={props.quizBusy || thinking} onDone={props.onQuizDone} onSkip={skipQuiz} />}
+        {firstVisit && !thinking && !quizOn && (
           <li className="-mt-2 flex flex-wrap gap-2 pl-[2.6rem]">
             {prefChips.length === 0 && (
               <button type="button" onClick={() => props.onSend(t.noAllergiesMsg, 'chip')} className="rounded-full bg-paper px-4 py-2 font-semibold text-ink shadow-slip ring-1 ring-steel-3">
@@ -371,13 +415,27 @@ export function AssistantPanel(props: AssistantPanelProps) {
             </span>
           </li>
         )}
-        <div ref={endRef} />
       </ol>
 
       {/* Composer: sits above the tab bar */}
       <div className="fixed inset-x-0 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-20">
         <div className="mx-auto max-w-xl px-3">
-          {chips.length > 0 && !thinking && recorder.state !== 'recording' && (
+          {/* Spoken words are in the box: say so, and which language they were heard in */}
+          {spoken && draft && !writing && recorder.state !== 'recording' && (
+            <motion.p
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={SD_MOTION.micro}
+              className="mb-2 flex w-fit items-center gap-1.5 rounded-full bg-paper/95 px-3 py-1.5 text-sm font-semibold text-ink-2 shadow-slip ring-1 ring-steel-3"
+            >
+              <Mic className="h-3.5 w-3.5 text-leaf" aria-hidden="true" />
+              <span>
+                {t.fixHeard}
+                {spoken !== lang && <span className="text-leaf-deep">, {DINER_LANGUAGE_INFO[spoken].name}</span>}
+              </span>
+            </motion.p>
+          )}
+          {chips.length > 0 && !thinking && !draft && !writing && !quizOn && recorder.state !== 'recording' && (
             <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-2 [scrollbar-width:none]">
               {chips.map((s) => (
                 <button key={s} type="button" onClick={() => props.onSend(s, 'chip')} className="shrink-0 rounded-full bg-paper/95 px-3.5 py-2 text-sm font-semibold text-ink shadow-slip ring-1 ring-steel-3">
@@ -386,7 +444,7 @@ export function AssistantPanel(props: AssistantPanelProps) {
               ))}
             </div>
           )}
-          <form onSubmit={submit} className="glass-bar flex items-center gap-2 rounded-[26px] p-2">
+          <form onSubmit={submit} className="glass-bar flex items-end gap-2 rounded-[26px] p-2">
             {recorder.state === 'recording' ? (
               <>
                 <button type="button" onClick={() => recorder.stop(true)} aria-label="Cancel recording" className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-ink-2 hover:bg-paper">
@@ -413,29 +471,57 @@ export function AssistantPanel(props: AssistantPanelProps) {
                 >
                   {props.voiceReplies ? <Volume2 className="h-5 w-5" aria-hidden="true" /> : <VolumeX className="h-5 w-5" aria-hidden="true" />}
                 </button>
-                <label className="min-w-0 flex-1">
-                  <span className="sr-only">{editing ? t.fixHeard : t.askPlaceholder}</span>
-                  <input
+                <label className="relative min-w-0 flex-1">
+                  <span className="sr-only">{spoken ? t.fixHeard : t.askPlaceholder}</span>
+                  {writing && (
+                    <span role="status" className="absolute inset-0 flex items-center gap-2 px-1 text-[1.02rem] font-semibold text-ink-2">
+                      <Loader2 className="h-4 w-4 animate-spin text-leaf" aria-hidden="true" />
+                      {t.writing}
+                    </span>
+                  )}
+                  <textarea
                     ref={inputRef}
+                    rows={1}
                     value={draft}
+                    disabled={writing}
                     onChange={(e) => {
                       setDraft(e.target.value);
-                      if (!e.target.value) setEditing(false);
+                      if (!e.target.value) setSpoken(null);
                     }}
-                    placeholder={editing ? t.fixHeard : t.askPlaceholder}
+                    onKeyDown={(e) => {
+                      // Enter sends, Shift+Enter starts a new line; never mid-way through typing a word in an Indic keyboard
+                      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        e.currentTarget.form?.requestSubmit();
+                      }
+                    }}
+                    placeholder={writing ? '' : t.askPlaceholder}
                     maxLength={500}
                     enterKeyHint="send"
-                    className="h-12 w-full rounded-2xl bg-transparent px-1 text-[1.02rem] text-ink placeholder:text-ink-3 focus:outline-none"
+                    className="block max-h-[8.5rem] min-h-12 w-full resize-none rounded-2xl bg-transparent px-1 py-3 text-[1.02rem] leading-snug text-ink placeholder:text-ink-3 focus:outline-none"
                   />
                 </label>
-                {draft.trim() ? (
-                  <button type="submit" disabled={thinking} aria-label={t.send} className="inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-ink text-steel disabled:opacity-50">
-                    <SendHorizontal className="h-5 w-5" aria-hidden="true" />
-                  </button>
+                {draft.trim() && !writing ? (
+                  <>
+                    {/* Say more: the next words are added to the end of the box */}
+                    {recorder.state !== 'unsupported' && (
+                      <button
+                        type="button"
+                        onClick={() => void recorder.start()}
+                        aria-label={t.holdToTalk}
+                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-2 ring-1 ring-steel-3 hover:bg-paper"
+                      >
+                        <Mic className="h-5 w-5" aria-hidden="true" />
+                      </button>
+                    )}
+                    <button type="submit" disabled={thinking} aria-label={t.send} className="inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-ink text-steel disabled:opacity-50">
+                      <SendHorizontal className="h-5 w-5" aria-hidden="true" />
+                    </button>
+                  </>
                 ) : (
                   <button
                     type="button"
-                    disabled={thinking || recorder.state === 'unsupported'}
+                    disabled={writing || recorder.state === 'unsupported'}
                     onClick={() => void recorder.start()}
                     aria-label={t.holdToTalk}
                     className="relative inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-turmeric text-ink shadow-lift ring-4 ring-turmeric/25 disabled:opacity-40"

@@ -674,3 +674,43 @@ test('Clearing the chat empties the conversation but keeps the cart and allergie
   assert.equal(view.body.cart.item_count, 1, 'the cart stays');
   assert.ok(view.body.session.preferences.avoid.length > 0, 'allergies stay');
 });
+
+test('Speak, check, then send: transcribe returns the words only, and the checked message is answered in the spoken language', async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+    if (String(url) === 'https://api.sarvam.ai/speech-to-text') {
+      return new Response(JSON.stringify({ request_id: 's1', transcript: 'दो मसाला डोसा', language_code: 'hi-IN' }), { status: 200 });
+    }
+    return realFetch(url, init);
+  }) as typeof fetch;
+  try {
+    const { app } = server(env({ sttApiKey: 'sarvam-key' }));
+    const { body } = await call(app, 'POST', '/api/sessions', { table_number: 8, language: 'kn' });
+    const sid = body.session.id;
+    const s = app.listen(0, '127.0.0.1');
+    await new Promise((r) => s.once('listening', r));
+    const { port } = s.address() as { port: number };
+    try {
+      const form = new FormData();
+      form.append('audio', new Blob([new Uint8Array(4000)], { type: 'audio/webm' }), 'diner.webm');
+      form.append('auto', 'true');
+      const res = await realFetch(`http://127.0.0.1:${port}/api/sessions/${sid}/transcribe`, { method: 'POST', body: form });
+      assert.equal(res.status, 200);
+      assert.deepEqual(await res.json(), { text: 'दो मसाला डोसा', language: 'hi' });
+    } finally {
+      s.close();
+    }
+    // Nothing was sent to the assistant, and the cart is untouched, until the diner sends it
+    assert.equal((await call(app, 'GET', `/api/sessions/${sid}/messages`)).body.messages.length, 0);
+    assert.equal((await call(app, 'GET', `/api/sessions/${sid}`)).body.cart.item_count, 0);
+
+    const sent = await call(app, 'POST', `/api/sessions/${sid}/assistant`, { message: 'दो मसाला डोसा', via: 'voice', language: 'hi' });
+    assert.equal(sent.status, 200);
+    assert.equal(sent.body.language, 'hi');
+    const stored = (await call(app, 'GET', `/api/sessions/${sid}/messages`)).body.messages;
+    assert.equal(stored[0].via, 'voice');
+    assert.equal((await call(app, 'GET', `/api/sessions/${sid}`)).body.session.language, 'kn');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

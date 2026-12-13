@@ -231,10 +231,9 @@ export function createSessionsRouter(deps: DinerDeps): Router {
     }
     try {
       await withSessionLock(String(req.params.id), async () => {
-        const session = await sessionFrom(req, res, repo);
+        const [session, menu] = await Promise.all([sessionFrom(req, res, repo), loadDinerMenu(deps)]);
         if (!session) return;
         assertOpen(session);
-        const menu = await loadDinerMenu(deps);
         const cart = validateCartLines(parsed.data.lines, menu);
         const updated = await repo.updateSession(session.id, {
           cart,
@@ -262,10 +261,9 @@ export function createSessionsRouter(deps: DinerDeps): Router {
     }
     try {
       await withSessionLock(String(req.params.id), async () => {
-        const session = await sessionFrom(req, res, repo);
+        const [session, menu] = await Promise.all([sessionFrom(req, res, repo), loadDinerMenu(deps)]);
         if (!session) return;
         assertOpen(session);
-        const menu = await loadDinerMenu(deps);
         const [line] = validateCartLines([parsed.data], menu);
         const cart = applyCartOperations(session.cart, [{ op: 'add_item', menu_item_id: line.menu_item_id, quantity: line.quantity, modifiers: line.modifiers }]);
         const updated = await repo.updateSession(session.id, { cart });
@@ -363,10 +361,69 @@ export function createSessionsRouter(deps: DinerDeps): Router {
         const session = await sessionFrom(req, res, repo);
         if (!session) return;
         assertOpen(session);
-        res.json(await assistantTurn(repo, session, parsed.data.message, parsed.data.via ?? 'text', { speak: parsed.data.speak }));
+        res.json(await assistantTurn(repo, session, parsed.data.message, parsed.data.via ?? 'text', { speak: parsed.data.speak, language: parsed.data.language }));
       });
     } catch (err) {
       sendError(res, err, 'The assistant could not answer. Please try again.');
+    }
+  });
+
+  const receiveAudio = (req: Request, res: Response, next: NextFunction) => {
+    upload.single('audio')(req, res, (err: unknown) => {
+      if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+        res.status(413).json({ error: 'Recording is too long. Keep it under 30 seconds.', code: 'FILE_TOO_LARGE' });
+        return;
+      }
+      if (err) {
+        res.status(400).json({ error: 'Invalid audio upload.', code: 'INVALID_AUDIO' });
+        return;
+      }
+      next();
+    });
+  };
+
+  // Speech to text only: the diner sees the words in the text box, can correct them, and
+  // sends them like a typed message. auto=true lets Sarvam detect the language (or a mix);
+  // the language it settles on comes back so the reply can follow it.
+  router.post('/:id/transcribe', receiveAudio, async (req: Request, res: Response) => {
+    const repo = requireRepo(deps, res);
+    if (!repo) return;
+    if (!req.file) {
+      res.status(400).json({ error: 'No audio file in the "audio" field.', code: 'INVALID_AUDIO' });
+      return;
+    }
+    try {
+      const sid = String(req.params.id);
+      if (!isUuid(sid)) {
+        res.status(400).json({ error: 'Invalid session ID.' });
+        return;
+      }
+      if (overLimit(`${sid}:stt`, Date.now(), 30)) throw new HttpError(429, 'Too many recordings. Please wait a minute, or type your question.', 'RATE_LIMITED');
+      const session = await sessionFrom(req, res, repo);
+      if (!session) return;
+      assertOpen(session);
+      const auto = String(req.body?.auto ?? 'false') === 'true';
+      const stt = await transcribeWithSarvam(deps.env, {
+        buffer: req.file.buffer,
+        mimetype: req.file.mimetype,
+        originalname: req.file.originalname,
+        languageCode: auto ? 'unknown' : DINER_LANGUAGE_INFO[session.language].sttCode,
+        mode: 'codemix',
+        keyterms: buildMenuKeyterms(await loadDinerMenu(deps)),
+      });
+      const text = stt.transcript.trim().slice(0, 500);
+      if (!text) {
+        res.status(422).json({ error: 'I could not hear anything. Please try again, a little closer to the phone.', code: 'EMPTY_TRANSCRIPT' });
+        return;
+      }
+      const language = auto ? replyLanguageFor(session.language, stt.languageCode, text) : session.language;
+      res.json({ text, language });
+    } catch (err) {
+      if (err instanceof SttServiceError) {
+        res.status(err.statusCode).json({ error: err.message, code: err.code });
+        return;
+      }
+      sendError(res, err, 'Could not turn the recording into text. Please try again.');
     }
   });
 

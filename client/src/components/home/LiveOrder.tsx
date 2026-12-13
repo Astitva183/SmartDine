@@ -203,9 +203,10 @@ export function LiveOrder({ start, onTime }: { start: boolean; onTime?: (t: numb
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           onClick={() => setRun((r) => r + 1)}
-          className="absolute bottom-2 left-0 z-20 inline-flex items-center gap-2 rounded-full bg-chalk/10 px-4 py-2 text-sm font-semibold text-chalk ring-1 ring-chalk/25 hover:bg-chalk/20"
+          aria-label="Replay the order"
+          className="absolute bottom-2 left-0 z-30 inline-flex items-center gap-2 rounded-full bg-page-soft px-4 py-2 text-sm font-semibold ring-1 ring-page hover:bg-page-strong"
         >
-          <RotateCcw className="h-4 w-4" aria-hidden="true" /> Replay the order
+          <RotateCcw className="h-4 w-4" aria-hidden="true" /> Replay<span className="hidden sm:inline"> the order</span>
         </motion.button>
       )}
     </div>

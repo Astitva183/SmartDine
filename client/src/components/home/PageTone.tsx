@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from 'react';
-import { motion, useMotionTemplate, useScroll, useTransform } from 'motion/react';
+import { motion, useMotionTemplate, useReducedMotion, useScroll, useSpring, useTransform, type MotionStyle, type MotionValue } from 'motion/react';
 import { usePointerSprings } from '../intro/introKit';
 
 /**
@@ -128,6 +128,9 @@ const KOLAM_CHALK =
 const KOLAM_INK =
   "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56' viewBox='0 0 56 56'%3E%3Cpath d='M28 6c12 0 22 10 22 22S40 50 28 50 6 40 6 28 16 6 28 6z' fill='none' stroke='%230F2A1D' stroke-opacity='0.05' stroke-width='1.2'/%3E%3Ccircle cx='28' cy='28' r='1.5' fill='%230F2A1D' fill-opacity='0.1'/%3E%3C/svg%3E\")";
 
+const KOLAM_LIT_CHALK = KOLAM_CHALK.replace(/%23EEF2EA/g, '%23F4B400').replace("stroke-opacity='0.075'", "stroke-opacity='0.6'").replace("fill-opacity='0.16'", "fill-opacity='0.8'");
+const KOLAM_LIT_INK = KOLAM_INK.replace(/%230F2A1D/g, '%231E7A46').replace("stroke-opacity='0.05'", "stroke-opacity='0.45'").replace("fill-opacity='0.1'", "fill-opacity='0.6'");
+
 /**
  * The wall itself: its colour, the kolam drawn on it (chalk when dark, faint ink when
  * light), and a warm lamp that follows the cursor. The kolam drifts slower than the page as
@@ -142,11 +145,23 @@ export function ToneBackdrop() {
   const posY = useTransform([driftY, leanY], ([a, b]: number[]) => a + b);
   const backgroundPosition = useMotionTemplate`${leanX}px ${posY}px`;
   const lamp = useMotionTemplate`radial-gradient(560px circle at ${pointer.px}px ${pointer.py}px, rgba(244, 180, 0, 0.16), transparent 70%)`;
+  // Around the cursor the kolam is drawn brighter, as if the lamp lights the chalk
+  const lens = useMotionTemplate`radial-gradient(240px circle at ${pointer.px}px ${pointer.py}px, #000 0%, rgba(0,0,0,0.5) 45%, transparent 100%)`;
+  // Scrolling turns the kolam around the middle of the screen, like a rangoli plate being turned,
+  // and swings the colour washes round in circles (opposite ways, at two depths)
+  const reduce = useReducedMotion();
+  const smoothY = useSpring(scrollY, { stiffness: 90, damping: 26, mass: 0.6 });
+  const turn = useTransform(smoothY, (v) => (reduce ? 0 : v * 0.018));
+  const orbit = (v: number) => (reduce ? 0 : v / 900);
+  const washX = useTransform([pointer.nx, smoothY], ([n, v]: number[]) => n * -34 + Math.cos(orbit(v)) * 140 - 140);
+  const washY = useTransform([pointer.ny, smoothY], ([n, v]: number[]) => n * -34 + Math.sin(orbit(v)) * 140);
+  const washX2 = useTransform([pointer.nx, smoothY], ([n, v]: number[]) => n * 24 + Math.cos(-orbit(v) * 1.3) * 110 - 110);
+  const washY2 = useTransform([pointer.ny, smoothY], ([n, v]: number[]) => n * 24 + Math.sin(-orbit(v) * 1.3) * 110);
 
   return (
     <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10" style={{ backgroundColor: 'var(--page-bg)' }}>
-      <motion.div className="absolute inset-0" style={{ backgroundImage: KOLAM_CHALK, backgroundSize: '56px 56px', backgroundPosition, opacity: 'var(--page-dark)' }} />
-      <motion.div className="absolute inset-0" style={{ backgroundImage: KOLAM_INK, backgroundSize: '56px 56px', backgroundPosition, opacity: 'calc(1 - var(--page-dark))' }} />
+      <Turning turn={turn} style={{ backgroundImage: KOLAM_CHALK, backgroundPosition, opacity: 'var(--page-dark)' }} />
+      <Turning turn={turn} style={{ backgroundImage: KOLAM_INK, backgroundPosition, opacity: 'calc(1 - var(--page-dark))' }} />
       {/* Light from the pass and a leaf glow low down, only on the green wall */}
       <div
         className="absolute inset-0"
@@ -156,7 +171,33 @@ export function ToneBackdrop() {
             'radial-gradient(ellipse 70% 50% at 85% 0%, rgba(244,180,0,0.13), transparent 60%), radial-gradient(ellipse 60% 50% at 0% 100%, rgba(30,122,70,0.32), transparent 65%)',
         }}
       />
+      {/* Colour washes that drift against the cursor, at two depths */}
+      <motion.div
+        className="absolute top-[70%] left-[-10%] h-[620px] w-[620px] rounded-full blur-3xl"
+        style={{ x: washX, y: washY, background: 'rgba(30,122,70,0.32)', opacity: 'calc(0.35 + 0.65 * var(--page-dark))' }}
+      />
+      <motion.div
+        className="absolute top-[-15%] right-[-8%] h-[520px] w-[520px] rounded-full blur-3xl"
+        style={{ x: washX2, y: washY2, background: 'rgba(244,180,0,0.16)' }}
+      />
       <motion.div className="absolute inset-0" style={{ background: lamp, opacity: 'calc(0.35 + 0.65 * var(--page-dark))' }} />
+      {/* The lit kolam turns with the rest; the lens stays where the cursor is */}
+      <motion.div className="absolute inset-0 overflow-hidden" style={{ maskImage: lens, WebkitMaskImage: lens, opacity: 'var(--page-dark)' }}>
+        <Turning turn={turn} style={{ backgroundImage: KOLAM_LIT_CHALK, backgroundPosition }} />
+      </motion.div>
+      <motion.div className="absolute inset-0 overflow-hidden" style={{ maskImage: lens, WebkitMaskImage: lens, opacity: 'calc(1 - var(--page-dark))' }}>
+        <Turning turn={turn} style={{ backgroundImage: KOLAM_LIT_INK, backgroundPosition }} />
+      </motion.div>
     </div>
+  );
+}
+
+/** A kolam layer big enough to turn about the screen's centre without showing its corners */
+function Turning({ turn, style }: { turn: MotionValue<number>; style: MotionStyle }) {
+  return (
+    <motion.div
+      className="absolute top-1/2 left-1/2 h-[150vmax] w-[150vmax] will-change-transform"
+      style={{ ...style, backgroundSize: '56px 56px', x: '-50%', y: '-50%', rotate: turn }}
+    />
   );
 }

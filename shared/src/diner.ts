@@ -337,10 +337,12 @@ export const AddToCartSchema = CartLineInputSchema.omit({ line_id: true });
 
 export const AssistantMessageSchema = z.object({
   message: z.string().trim().min(1).max(500),
-  /** Tapped a suggestion chip rather than typing */
-  via: z.enum(['text', 'chip']).optional(),
+  /** Tapped a suggestion chip, or spoke it and checked the words before sending */
+  via: z.enum(['text', 'chip', 'voice']).optional(),
   /** Also return the reply as speech (Sarvam text-to-speech) */
   speak: z.boolean().optional(),
+  /** Answer in this language: the one the diner was heard speaking, if not the table's */
+  language: DinerLanguageSchema.optional(),
 });
 
 export const SpeechRequestSchema = z.object({

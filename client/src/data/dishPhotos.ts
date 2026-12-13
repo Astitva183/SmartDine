@@ -43,7 +43,20 @@ export const DISH_PHOTO_CREDITS: Record<string, DishPhotoCredit> = {
   ragi_mudde_saaru: { title: "Ragi Mudde - Bassaru.jpg", artist: "Akshhara", license: "CC BY-SA 3.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/3.0", page: "https://commons.wikimedia.org/wiki/File:Ragi_Mudde_-_Bassaru.jpg" },
 };
 
-/** Photo URL for a menu item, or null when there is none. */
-export function dishPhotoUrl(menuItemId: string): string | null {
-  return menuItemId in DISH_PHOTO_CREDITS ? `/dishes/${menuItemId}.jpg` : null;
+/**
+ * Photo URL for a menu item, or null when there is none. Served as WebP: 640px for big
+ * views, and a 240px copy for the small plates, which is about a seventh of the bytes.
+ * The original JPEGs stay in public/dishes as the source files.
+ */
+export function dishPhotoUrl(menuItemId: string, size: 'full' | 'small' = 'full'): string | null {
+  if (!(menuItemId in DISH_PHOTO_CREDITS)) return null;
+  return size === 'small' ? `/dishes/sm/${menuItemId}.webp` : `/dishes/${menuItemId}.webp`;
 }
+
+/** srcset for a photo shown at a known size, so the phone picks the smallest file that is sharp enough */
+export function dishPhotoSrcSet(menuItemId: string): string | undefined {
+  if (!(menuItemId in DISH_PHOTO_CREDITS)) return undefined;
+  return `${dishPhotoUrl(menuItemId, 'small')} 240w, ${dishPhotoUrl(menuItemId)} 640w`;
+}
+
+export const DISH_PHOTO_IDS = Object.keys(DISH_PHOTO_CREDITS);

@@ -44,7 +44,7 @@ export function Sheet({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={SD_MOTION.micro}
-      className={`fixed inset-0 ${zIndex} flex items-end justify-center bg-ink/45 backdrop-blur-[2px] sm:items-center sm:p-4`}
+      className={`sheet-overlay fixed inset-0 ${zIndex} flex items-end justify-center bg-ink/45 backdrop-blur-[2px] sm:items-center sm:p-4`}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}

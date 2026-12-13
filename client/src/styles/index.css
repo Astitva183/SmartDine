@@ -354,3 +354,110 @@ html[data-intro="on"] [data-hero-title] {
   color: transparent;
   -webkit-text-stroke: 1.5px var(--page-fg);
 }
+
+/* The rising dish cloud at the sides of the table app (components/diner/DishCloud.tsx) */
+@keyframes sd-rise {
+  from { transform: translateY(108vh); }
+  to { transform: translateY(-30vh); }
+}
+@keyframes sd-sway {
+  0%, 100% { transform: translateX(-10px) rotate(-4deg); }
+  50% { transform: translateX(10px) rotate(4deg); }
+}
+
+/* Safety story on the landing page: a brushed steel counter, a printed slip, masking tape */
+@utility steel-counter {
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.22) 0 1px, transparent 1px 3px),
+    linear-gradient(160deg, #e4e9e8 0%, #cfd6d5 55%, #dfe4e3 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 -2px 0 rgba(15, 42, 29, 0.06), 0 24px 48px -24px rgba(15, 42, 29, 0.35);
+}
+@utility receipt {
+  /* Torn zigzag along the bottom edge */
+  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%;
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%;
+}
+@utility tape {
+  background: linear-gradient(180deg, rgba(240, 226, 178, 0.92), rgba(226, 208, 150, 0.88));
+  clip-path: polygon(3% 0, 97% 6%, 100% 50%, 96% 100%, 2% 94%, 0 48%);
+  box-shadow: 0 1px 2px rgba(15, 42, 29, 0.12);
+}
+
+/*
+ * The diner app inside the desktop phone frame (components/ui/PhoneFrame.tsx).
+ * 390 x 844 screen plus a 12px bezel, shrunk to fit shorter windows.
+ */
+.phone-shell {
+  --phone-h: min(868px, calc(100dvh - 40px));
+  width: 414px;
+  height: var(--phone-h);
+  /* Dark glass bezel. It is only a border, so nothing dark is painted behind the screen */
+  border: 11px solid rgba(17, 34, 27, 0.9);
+  background: transparent;
+  box-shadow:
+    0 50px 100px -35px rgba(6, 20, 13, 0.6),
+    0 18px 40px -20px rgba(15, 42, 29, 0.4),
+    0 0 0 1px rgba(255, 255, 255, 0.5),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+/* The screen is frosted glass over the wall outside */
+.phone-screen {
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.62) 0%, rgba(244, 247, 243, 0.42) 45%, rgba(220, 239, 226, 0.4) 100%);
+  -webkit-backdrop-filter: blur(26px) saturate(170%);
+  backdrop-filter: blur(26px) saturate(170%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+}
+.phone-status {
+  background: linear-gradient(180deg, rgba(31, 58, 47, 0.92), rgba(31, 58, 47, 0.82));
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+/* "Full screen" inside the phone means the phone's screen: its height less the bezel and status bar */
+.phone-app .min-h-\[100dvh\] {
+  min-height: calc(var(--phone-h) - 60px);
+}
+/* Sheets slide up from the bottom, as on a real phone, not centred as on a wide screen */
+.phone-app .sheet-overlay {
+  align-items: flex-end;
+  padding: 0;
+}
+
+/* Typed titles: the caret holds while typing, then blinks twice and fades */
+.type-caret {
+  animation: sd-caret-hold 0.9s steps(1) infinite;
+}
+.type-caret-done {
+  animation: sd-caret-out 2.2s steps(1) forwards;
+}
+@keyframes sd-caret-hold {
+  0%, 100% { opacity: 1; }
+}
+@keyframes sd-caret-out {
+  0% { opacity: 1; }
+  25% { opacity: 0; }
+  50% { opacity: 1; }
+  75%, 100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .type-caret { display: none; }
+}
+
+/* Order trip: the speech the carrier holds, and the speaker's sound rings */
+.voice-bar {
+  animation: sd-voice 0.8s ease-in-out infinite alternate;
+  transform-origin: center;
+}
+@keyframes sd-voice {
+  from { transform: scaleY(0.35); }
+  to { transform: scaleY(1); }
+}
+.speaker-ring {
+  animation: sd-ring 1.4s ease-out infinite;
+}
+@keyframes sd-ring {
+  from { transform: scale(1); opacity: 0.7; }
+  to { transform: scale(1.6); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-bar, .speaker-ring { animation: none; }
+}

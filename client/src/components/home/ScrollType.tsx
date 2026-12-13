@@ -1,41 +1,62 @@
-import { useRef, type ElementType } from 'react';
-import { motion, useReducedMotion, useScroll, useTransform, type MotionValue } from 'motion/react';
+import { useEffect, useRef, useState, type ElementType } from 'react';
+import { motion, useInView, useReducedMotion, useScroll, useTransform } from 'motion/react';
 import { SteelPlate } from '../ui/SteelPlate';
 
 /**
- * A heading that writes itself in as you scroll to it: each word goes from faint to full,
- * in reading order, tied to the scroll position rather than a timer. Scroll back up and it
- * fades back. Screen readers get the whole sentence at once.
+ * A heading typed in when it comes into view: letters appear one at a time behind a
+ * turmeric caret, with a beat after commas and full stops, then the caret blinks and goes.
+ * The untyped rest is kept as invisible text, so the lines never reflow while it types.
+ * Screen readers get the whole sentence at once; reduced motion shows it typed.
  */
 export function ScrubText({ text, as = 'h2', className = '' }: { text: string; as?: ElementType; className?: string }) {
   const ref = useRef<HTMLElement>(null);
   const reduce = useReducedMotion();
-  const { scrollYProgress } = useScroll({ target: ref, offset: ['start 0.95', 'start 0.45'] });
-  const words = text.split(' ');
+  const seen = useInView(ref, { once: true, amount: 0.6 });
+  const n = useTyped(text, seen, Boolean(reduce));
   const Tag = as;
   return (
     <Tag ref={ref} className={className}>
       <span className="sr-only">{text}</span>
       <span aria-hidden="true">
-        {words.map((w, i) => (
-          <ScrubWord key={i} progress={scrollYProgress} i={i} n={words.length} still={Boolean(reduce)}>
-            {w}
-          </ScrubWord>
-        ))}
+        {text.slice(0, n)}
+        <Caret done={n >= text.length} />
+        <span className="invisible">{text.slice(n)}</span>
       </span>
     </Tag>
   );
 }
 
-function ScrubWord({ progress, i, n, still, children }: { progress: MotionValue<number>; i: number; n: number; still: boolean; children: string }) {
-  const start = (i / n) * 0.65;
-  const end = start + 0.35;
-  const opacity = useTransform(progress, [start, end], [0.14, 1]);
-  const y = useTransform(progress, [start, end], ['0.4em', '0em']);
+/** How many letters of `text` are typed so far, once `go` is true */
+export function useTyped(text: string, go: boolean, instant = false, speed = 1) {
+  const [n, setN] = useState(instant ? text.length : 0);
+  useEffect(() => {
+    if (instant) {
+      setN(text.length);
+      return;
+    }
+    if (!go) return;
+    let i = 0;
+    let timer = 0;
+    const tick = () => {
+      i += 1;
+      setN(i);
+      if (i >= text.length) return;
+      const ch = text[i - 1];
+      const wait = /[.,!?:]/.test(ch) ? 240 : ch === ' ' ? 60 : 24 + Math.random() * 34;
+      timer = window.setTimeout(tick, wait / speed);
+    };
+    timer = window.setTimeout(tick, 140);
+    return () => window.clearTimeout(timer);
+  }, [text, go, instant, speed]);
+  return n;
+}
+
+/** A thin caret that sits between typed and untyped text without taking any room */
+export function Caret({ done, className = 'bg-turmeric' }: { done: boolean; className?: string }) {
   return (
-    <motion.span className="inline-block pr-[0.24em] will-change-transform" style={still ? undefined : { opacity, y }}>
-      {children}
-    </motion.span>
+    <span className="relative">
+      <span aria-hidden="true" className={`type-caret absolute top-[0.08em] left-[0.03em] h-[0.9em] w-[0.075em] rounded-full ${done ? 'type-caret-done' : ''} ${className}`} />
+    </span>
   );
 }
 

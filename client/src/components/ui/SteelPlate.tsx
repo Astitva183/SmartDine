@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { dishPhotoUrl } from '../../data/dishPhotos';
+import { dishPhotoSrcSet, dishPhotoUrl } from '../../data/dishPhotos';
 
 /**
  * A dish served on a round steel plate, the way a darshini brings it to the table.
@@ -35,6 +35,8 @@ export function SteelPlate({
         {src && !failed ? (
           <img
             src={src}
+            srcSet={dishPhotoSrcSet(menuItemId)}
+            sizes={`${size}px`}
             alt=""
             width={size}
             height={size}

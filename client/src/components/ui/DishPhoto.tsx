@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { SD_MOTION } from '../../design-system/tokens';
-import { dishPhotoUrl } from '../../data/dishPhotos';
+import { dishPhotoSrcSet, dishPhotoUrl } from '../../data/dishPhotos';
 
 const SIZE = {
   xs: { px: 44, box: 'h-11 w-11 rounded-xl', letter: 'text-base' },
@@ -55,6 +55,8 @@ export function DishPhoto({ menuItemId, name, size = 'md', pop = false, muted = 
         {src && !failed ? (
           <img
             src={src}
+            srcSet={dishPhotoSrcSet(menuItemId)}
+            sizes={`${s.px}px`}
             alt=""
             width={s.px}
             height={s.px}

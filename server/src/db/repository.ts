@@ -178,23 +178,17 @@ export class TicketRepository {
   }
 
   async getTicketById(ticketId: string): Promise<TicketWithItems | null> {
-    const { data: ticketRow, error: ticketError } = await this.supabase
-      .from('tickets')
-      .select('*')
-      .eq('id', ticketId)
-      .maybeSingle();
+    // The ticket and its items in parallel: one round trip to Supabase instead of two
+    const [{ data: ticketRow, error: ticketError }, { data: itemRows, error: itemError }] = await Promise.all([
+      this.supabase.from('tickets').select('*').eq('id', ticketId).maybeSingle(),
+      this.supabase.from('ticket_items').select('*').eq('ticket_id', ticketId).order('id', { ascending: true }),
+    ]);
 
     if (ticketError) {
       throw new Error(`Failed to fetch ticket ${ticketId}: ${ticketError.message}`);
     }
 
     if (!ticketRow) return null;
-
-    const { data: itemRows, error: itemError } = await this.supabase
-      .from('ticket_items')
-      .select('*')
-      .eq('ticket_id', ticketId)
-      .order('id', { ascending: true });
 
     if (itemError) {
       throw new Error(`Failed to fetch items for ticket ${ticketId}: ${itemError.message}`);
