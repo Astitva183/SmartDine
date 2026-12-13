@@ -1,0 +1,171 @@
+{
+  "_comment": "What a diner needs to understand each dish. spice_level: 0 mild, 1 medium, 2 hot. protein_level: 0-3. Synced into menu_items on server start (migration 002).",
+  "masala_dosa": {
+    "description": "Crisp golden dosa folded around a spiced potato filling, with coconut chutney and sambar.",
+    "ingredients": ["rice", "urad dal", "potato", "onion", "mustard seeds", "curry leaves", "turmeric", "ghee"],
+    "preparation": "Fermented rice and lentil batter is spread thin on a hot griddle, roasted with ghee and filled with potato masala.",
+    "spice_level": 1, "is_veg": true, "protein_level": 1, "tags": ["karnataka", "breakfast", "signature"]
+  },
+  "plain_dosa": {
+    "description": "A thin, crisp rice and lentil crepe served with chutney and sambar.",
+    "ingredients": ["rice", "urad dal", "fenugreek", "ghee"],
+    "preparation": "Fermented batter is spread thin on a hot griddle and roasted until crisp.",
+    "spice_level": 0, "is_veg": true, "protein_level": 1, "tags": ["breakfast", "light"]
+  },
+  "set_dosa": {
+    "description": "Three soft, spongy dosas served as a set with chutney and vegetable sagu.",
+    "ingredients": ["rice", "urad dal", "poha", "fenugreek", "butter"],
+    "preparation": "A thicker batter made with flattened rice is cooked on one side only, so the dosas stay soft and airy.",
+    "spice_level": 0, "is_veg": true, "protein_level": 1, "tags": ["karnataka", "breakfast"]
+  },
+  "rava_dosa": {
+    "description": "A lacy, crunchy semolina dosa with onion, green chilli, pepper and cashew.",
+    "ingredients": ["semolina", "rice flour", "onion", "green chilli", "black pepper", "cumin", "cashew", "ghee"],
+    "preparation": "A thin, unfermented batter is poured from a height onto a very hot griddle so it sets into a crisp lace.",
+    "spice_level": 1, "is_veg": true, "protein_level": 1, "tags": ["breakfast"]
+  },
+  "onion_uttapam": {
+    "description": "A thick, soft rice pancake topped with onion, tomato and coriander.",
+    "ingredients": ["rice", "urad dal", "onion", "tomato", "green chilli", "coriander", "butter"],
+    "preparation": "Thick fermented batter is spread on the griddle, topped with vegetables and cooked slowly on both sides.",
+    "spice_level": 1, "is_veg": true, "protein_level": 1, "tags": ["breakfast"]
+  },
+  "egg_dosa": {
+    "description": "A crisp dosa with an egg cracked over it, spiced with onion, chilli and pepper.",
+    "ingredients": ["rice", "urad dal", "egg", "onion", "green chilli", "black pepper", "coriander"],
+    "preparation": "An egg is spread over the dosa on the griddle with onion and spices, and cooked until set.",
+    "spice_level": 1, "is_veg": false, "protein_level": 3, "tags": ["breakfast", "high protein"]
+  },
+  "idli": {
+    "description": "Soft steamed rice and lentil cakes with coconut chutney and sambar.",
+    "ingredients": ["rice", "urad dal", "salt"],
+    "preparation": "Fermented batter is steamed in moulds until fluffy.",
+    "spice_level": 0, "is_veg": true, "protein_level": 1, "tags": ["breakfast", "light", "kid friendly"]
+  },
+  "rava_idli": {
+    "description": "Bengaluru's own semolina idli, with curd, cashew and a mustard tempering, served with chutney and sagu.",
+    "ingredients": ["semolina", "curd", "cashew", "mustard seeds", "curry leaves", "carrot", "ghee"],
+    "preparation": "Roasted semolina is mixed with curd and tempering, rested, then steamed in moulds.",
+    "spice_level": 0, "is_veg": true, "protein_level": 1, "tags": ["karnataka", "breakfast"]
+  },
+  "medu_vada": {
+    "description": "Lentil doughnuts, crunchy outside and fluffy inside, with chutney and sambar.",
+    "ingredients": ["urad dal", "onion", "black pepper", "green chilli", "ginger", "curry leaves"],
+    "preparation": "Ground lentil batter is shaped into rings and deep fried until golden.",
+    "spice_level": 1, "is_veg": true, "protein_level": 2, "tags": ["breakfast", "fried"]
+  },
+  "idli_vada": {
+    "description": "Two idlis and one medu vada together, with chutney and sambar.",
+    "ingredients": ["rice", "urad dal", "onion", "black pepper", "green chilli", "curry leaves"],
+    "preparation": "Steamed idlis are served with a freshly fried vada.",
+    "spice_level": 0, "is_veg": true, "protein_level": 2, "tags": ["breakfast", "combo"]
+  },
+  "bisi_bele_bath": {
+    "description": "Karnataka's signature hot rice, lentil and vegetable dish with tamarind and a roasted spice blend, finished with ghee.",
+    "ingredients": ["rice", "toor dal", "mixed vegetables", "tamarind", "bisi bele bath powder", "onion", "garlic", "cashew", "ghee"],
+    "preparation": "Rice and dal are slow cooked with vegetables and the freshly ground spice blend, then topped with a ghee and cashew tempering.",
+    "spice_level": 2, "is_veg": true, "protein_level": 2, "tags": ["karnataka", "lunch", "signature"]
+  },
+  "khara_pongal": {
+    "description": "Comforting rice and moong dal cooked soft with pepper, cumin, ginger and ghee.",
+    "ingredients": ["rice", "moong dal", "black pepper", "cumin", "ginger", "cashew", "ghee"],
+    "preparation": "Rice and dal are cooked soft together and tempered with ghee, pepper and cashew.",
+    "spice_level": 0, "is_veg": true, "protein_level": 2, "tags": ["breakfast", "light"]
+  },
+  "ven_pongal": {
+    "description": "Tamil-style white pongal: creamy rice and moong dal with pepper, cumin and ghee.",
+    "ingredients": ["rice", "moong dal", "black pepper", "cumin", "curry leaves", "cashew", "ghee"],
+    "preparation": "Rice and dal are cooked very soft and finished with a ghee, pepper and cashew tempering.",
+    "spice_level": 0, "is_veg": true, "protein_level": 2, "tags": ["breakfast", "light"]
+  },
+  "curd_rice": {
+    "description": "Cooling rice and yogurt with a mustard and curry leaf tempering.",
+    "ingredients": ["rice", "curd", "mustard seeds", "curry leaves", "ginger", "green chilli", "cashew"],
+    "preparation": "Soft rice is mixed with fresh curd and finished with tempering.",
+    "spice_level": 0, "is_veg": true, "protein_level": 1, "tags": ["lunch", "light", "kid friendly"]
+  },
+  "vangi_bath": {
+    "description": "A Karnataka brinjal rice, tangy and spiced with vangi bath powder.",
+    "ingredients": ["rice", "brinjal", "vangi bath powder", "tamarind", "onion", "garlic", "peanuts", "curry leaves"],
+    "preparation": "Brinjal is sauteed with the spice powder and tamarind, then tossed with rice.",
+    "spice_level": 2, "is_veg": true, "protein_level": 1, "tags": ["karnataka", "lunch"]
+  },
+  "khara_bath": {
+    "description": "Savoury semolina upma with vegetables, cashew and a mustard tempering.",
+    "ingredients": ["semolina", "onion", "carrot", "green peas", "green chilli", "cashew", "ghee"],
+    "preparation": "Roasted semolina is cooked in water with tempered vegetables until soft.",
+    "spice_level": 1, "is_veg": true, "protein_level": 1, "tags": ["karnataka", "breakfast"]
+  },
+  "akki_roti": {
+    "description": "A Karnataka rice-flour flatbread with onion, coriander, coconut and chilli.",
+    "ingredients": ["rice flour", "onion", "coconut", "coriander", "green chilli", "cumin"],
+    "preparation": "The dough is patted thin by hand straight onto the griddle and roasted until crisp at the edges.",
+    "spice_level": 1, "is_veg": true, "protein_level": 1, "tags": ["karnataka", "breakfast"]
+  },
+  "puri_sagu": {
+    "description": "Puffed fried wheat breads with a mild potato and vegetable sagu.",
+    "ingredients": ["wheat flour", "potato", "onion", "green peas", "coconut", "green chilli"],
+    "preparation": "Wheat dough is rolled and fried until it puffs, served with a coconut-based vegetable curry.",
+    "spice_level": 1, "is_veg": true, "protein_level": 1, "tags": ["karnataka", "breakfast", "fried"]
+  },
+  "ragi_mudde_saaru": {
+    "description": "Finger-millet balls with a spicy lentil saaru, the traditional farmer's meal of Karnataka.",
+    "ingredients": ["ragi flour", "toor dal", "tomato", "onion", "garlic", "saaru powder", "curry leaves"],
+    "preparation": "Ragi flour is cooked and rolled into soft balls, eaten by pinching off pieces and swallowing them with the saaru.",
+    "spice_level": 2, "is_veg": true, "protein_level": 2, "tags": ["karnataka", "lunch", "traditional", "healthy"]
+  },
+  "egg_kothu_parotta": {
+    "description": "Shredded parotta stir-fried on the griddle with egg, onion and salna.",
+    "ingredients": ["maida parotta", "egg", "onion", "tomato", "garlic", "green chilli", "salna gravy"],
+    "preparation": "Parotta is chopped on the hot griddle with egg and spices, so it gets the famous kothu rhythm.",
+    "spice_level": 2, "is_veg": false, "protein_level": 2, "tags": ["dinner", "street food"]
+  },
+  "egg_bhurji_bun": {
+    "description": "Spiced scrambled eggs with onion and tomato, served with buttered buns.",
+    "ingredients": ["egg", "onion", "tomato", "garlic", "green chilli", "butter", "bun"],
+    "preparation": "Eggs are scrambled with a spiced onion-tomato masala and served with toasted buttered buns.",
+    "spice_level": 1, "is_veg": false, "protein_level": 3, "tags": ["street food", "high protein"]
+  },
+  "kesari_bath": {
+    "description": "Sweet saffron semolina with ghee, cashew and raisins.",
+    "ingredients": ["semolina", "sugar", "ghee", "saffron", "cashew", "raisins", "cardamom"],
+    "preparation": "Semolina is roasted in ghee and cooked with sugar syrup and saffron.",
+    "spice_level": 0, "is_veg": true, "protein_level": 0, "tags": ["karnataka", "sweet"]
+  },
+  "mysore_pak": {
+    "description": "The royal Mysuru sweet: gram flour cooked in generous ghee and sugar.",
+    "ingredients": ["gram flour", "ghee", "sugar"],
+    "preparation": "Roasted gram flour is cooked with sugar syrup while hot ghee is added little by little, then set and cut.",
+    "spice_level": 0, "is_veg": true, "protein_level": 1, "tags": ["karnataka", "sweet", "signature"]
+  },
+  "filter_coffee": {
+    "description": "Strong South Indian decoction coffee with frothy hot milk, served in a dabara.",
+    "ingredients": ["coffee chicory decoction", "milk", "sugar"],
+    "preparation": "Decoction from a brass filter is mixed with boiled milk and poured between tumbler and dabara for froth.",
+    "spice_level": 0, "is_veg": true, "protein_level": 0, "tags": ["karnataka", "drink", "signature"]
+  },
+  "tea": {
+    "description": "Hot milky tea brewed strong.",
+    "ingredients": ["tea leaves", "milk", "sugar"],
+    "preparation": "Tea is boiled with milk and sugar.",
+    "spice_level": 0, "is_veg": true, "protein_level": 0, "tags": ["drink"]
+  },
+  "masala_chai": {
+    "description": "Milky tea brewed with ginger, cardamom and warm spices.",
+    "ingredients": ["tea leaves", "milk", "ginger", "cardamom", "clove", "sugar"],
+    "preparation": "Tea is boiled with crushed spices and milk until strong and fragrant.",
+    "spice_level": 0, "is_veg": true, "protein_level": 0, "tags": ["drink"]
+  },
+  "badam_milk": {
+    "description": "Warm milk with ground almonds, saffron and cardamom.",
+    "ingredients": ["milk", "almonds", "saffron", "cardamom", "sugar"],
+    "preparation": "Almond paste is simmered in milk with saffron and cardamom.",
+    "spice_level": 0, "is_veg": true, "protein_level": 2, "tags": ["karnataka", "drink", "sweet"]
+  },
+  "buttermilk": {
+    "description": "Cooling spiced buttermilk with ginger, green chilli and curry leaves.",
+    "ingredients": ["curd", "water", "ginger", "green chilli", "curry leaves", "coriander", "salt"],
+    "preparation": "Curd is churned thin with water and seasoned.",
+    "spice_level": 0, "is_veg": true, "protein_level": 1, "tags": ["drink", "light"]
+  }
+}

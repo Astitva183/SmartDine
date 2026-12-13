@@ -14,7 +14,10 @@
     ],
     "price": 90,
     "category": "Dosa",
-    "contains": ["onion", "dairy"],
+    "contains": [
+      "onion",
+      "dairy"
+    ],
     "valid_modifiers": [
       "no onion",
       "no garlic",
@@ -42,7 +45,9 @@
     ],
     "price": 65,
     "category": "Dosa",
-    "contains": ["dairy"],
+    "contains": [
+      "dairy"
+    ],
     "valid_modifiers": [
       "extra crispy",
       "less oil",
@@ -65,7 +70,9 @@
     ],
     "price": 80,
     "category": "Dosa",
-    "contains": ["dairy"],
+    "contains": [
+      "dairy"
+    ],
     "valid_modifiers": [
       "extra sambar",
       "extra chutney",
@@ -88,7 +95,11 @@
     ],
     "price": 95,
     "category": "Dosa",
-    "contains": ["onion", "nuts", "dairy"],
+    "contains": [
+      "onion",
+      "nuts",
+      "dairy"
+    ],
     "valid_modifiers": [
       "no onion",
       "no nuts",
@@ -112,7 +123,10 @@
     ],
     "price": 95,
     "category": "Dosa",
-    "contains": ["onion", "dairy"],
+    "contains": [
+      "onion",
+      "dairy"
+    ],
     "valid_modifiers": [
       "no onion",
       "less spicy",
@@ -157,7 +171,10 @@
     ],
     "price": 70,
     "category": "Idli & Vada",
-    "contains": ["nuts", "dairy"],
+    "contains": [
+      "nuts",
+      "dairy"
+    ],
     "valid_modifiers": [
       "no nuts",
       "no dairy",
@@ -180,7 +197,9 @@
     ],
     "price": 55,
     "category": "Idli & Vada",
-    "contains": ["onion"],
+    "contains": [
+      "onion"
+    ],
     "valid_modifiers": [
       "no onion",
       "extra crispy",
@@ -202,7 +221,9 @@
     ],
     "price": 75,
     "category": "Idli & Vada",
-    "contains": ["onion"],
+    "contains": [
+      "onion"
+    ],
     "valid_modifiers": [
       "no onion",
       "sambar dip",
@@ -224,7 +245,12 @@
     ],
     "price": 95,
     "category": "Rice & Bath",
-    "contains": ["onion", "garlic", "nuts", "dairy"],
+    "contains": [
+      "onion",
+      "garlic",
+      "nuts",
+      "dairy"
+    ],
     "valid_modifiers": [
       "less spicy",
       "no spice",
@@ -250,7 +276,10 @@
     ],
     "price": 80,
     "category": "Rice & Bath",
-    "contains": ["nuts", "dairy"],
+    "contains": [
+      "nuts",
+      "dairy"
+    ],
     "valid_modifiers": [
       "no nuts",
       "no dairy",
@@ -272,7 +301,10 @@
     ],
     "price": 75,
     "category": "Rice & Bath",
-    "contains": ["dairy", "nuts"],
+    "contains": [
+      "dairy",
+      "nuts"
+    ],
     "valid_modifiers": [
       "no nuts",
       "less spicy",
@@ -293,7 +325,11 @@
     ],
     "price": 90,
     "category": "Rice & Bath",
-    "contains": ["onion", "garlic", "nuts"],
+    "contains": [
+      "onion",
+      "garlic",
+      "nuts"
+    ],
     "valid_modifiers": [
       "no onion",
       "no garlic",
@@ -316,7 +352,11 @@
     ],
     "price": 60,
     "category": "Tiffin & Snacks",
-    "contains": ["onion", "nuts", "dairy"],
+    "contains": [
+      "onion",
+      "nuts",
+      "dairy"
+    ],
     "valid_modifiers": [
       "no onion",
       "no nuts",
@@ -338,7 +378,12 @@
     ],
     "price": 140,
     "category": "Tiffin & Snacks",
-    "contains": ["egg", "onion", "garlic", "dairy"],
+    "contains": [
+      "egg",
+      "onion",
+      "garlic",
+      "dairy"
+    ],
     "valid_modifiers": [
       "less spicy",
       "no spice",
@@ -361,7 +406,12 @@
     ],
     "price": 110,
     "category": "Tiffin & Snacks",
-    "contains": ["egg", "onion", "garlic", "dairy"],
+    "contains": [
+      "egg",
+      "onion",
+      "garlic",
+      "dairy"
+    ],
     "valid_modifiers": [
       "no onion",
       "no garlic",
@@ -384,7 +434,10 @@
     ],
     "price": 60,
     "category": "Sweets",
-    "contains": ["nuts", "dairy"],
+    "contains": [
+      "nuts",
+      "dairy"
+    ],
     "valid_modifiers": [
       "less sugar",
       "no nuts",
@@ -407,7 +460,9 @@
     ],
     "price": 40,
     "category": "Beverages",
-    "contains": ["dairy"],
+    "contains": [
+      "dairy"
+    ],
     "valid_modifiers": [
       "less sugar",
       "no sugar",
@@ -432,7 +487,9 @@
     ],
     "price": 35,
     "category": "Beverages",
-    "contains": ["dairy"],
+    "contains": [
+      "dairy"
+    ],
     "valid_modifiers": [
       "less sugar",
       "no sugar",
@@ -455,13 +512,180 @@
     ],
     "price": 55,
     "category": "Beverages",
-    "contains": ["nuts", "dairy"],
+    "contains": [
+      "nuts",
+      "dairy"
+    ],
     "valid_modifiers": [
       "less sugar",
       "no sugar",
       "warm",
       "cold",
       "no nuts"
+    ],
+    "available": true
+  },
+  {
+    "id": "buttermilk",
+    "name": "Buttermilk",
+    "aliases": [
+      "majjige",
+      "chaas",
+      "mor",
+      "butter milk"
+    ],
+    "price": 25,
+    "category": "beverage",
+    "contains": [
+      "dairy"
+    ],
+    "valid_modifiers": [
+      "less salt",
+      "extra spicy",
+      "plain"
+    ],
+    "available": true
+  },
+  {
+    "id": "masala_chai",
+    "name": "Masala Chai",
+    "aliases": [
+      "chai",
+      "tea",
+      "masala tea",
+      "chaha"
+    ],
+    "price": 25,
+    "category": "beverage",
+    "contains": [
+      "dairy"
+    ],
+    "valid_modifiers": [
+      "less sugar",
+      "no sugar",
+      "extra ginger",
+      "strong"
+    ],
+    "available": true
+  },
+  {
+    "id": "akki_roti",
+    "name": "Akki Roti",
+    "aliases": [
+      "akki rotti",
+      "rice roti"
+    ],
+    "price": 70,
+    "category": "breakfast",
+    "contains": [
+      "onion",
+      "coconut"
+    ],
+    "valid_modifiers": [
+      "no onion",
+      "extra chutney",
+      "less oil"
+    ],
+    "available": true
+  },
+  {
+    "id": "egg_dosa",
+    "name": "Egg Dosa",
+    "aliases": [
+      "motte dose",
+      "anda dosa",
+      "egg dose"
+    ],
+    "price": 95,
+    "category": "breakfast",
+    "contains": [
+      "egg",
+      "onion"
+    ],
+    "valid_modifiers": [
+      "no onion",
+      "extra egg",
+      "less oil"
+    ],
+    "available": true
+  },
+  {
+    "id": "puri_sagu",
+    "name": "Puri Sagu",
+    "aliases": [
+      "poori sagu",
+      "poori saagu",
+      "puri bhaji"
+    ],
+    "price": 75,
+    "category": "breakfast",
+    "contains": [
+      "onion",
+      "gluten"
+    ],
+    "valid_modifiers": [
+      "no onion",
+      "extra sagu",
+      "less oil"
+    ],
+    "available": true
+  },
+  {
+    "id": "ven_pongal",
+    "name": "Ven Pongal",
+    "aliases": [
+      "pongal",
+      "huggi",
+      "khara pongal"
+    ],
+    "price": 65,
+    "category": "breakfast",
+    "contains": [
+      "dairy",
+      "nuts"
+    ],
+    "valid_modifiers": [
+      "extra ghee",
+      "no nuts",
+      "extra sambar"
+    ],
+    "available": true
+  },
+  {
+    "id": "mysore_pak",
+    "name": "Mysore Pak",
+    "aliases": [
+      "mysore paak",
+      "mysorepak"
+    ],
+    "price": 45,
+    "category": "dessert",
+    "contains": [
+      "dairy"
+    ],
+    "valid_modifiers": [],
+    "available": true
+  },
+  {
+    "id": "ragi_mudde_saaru",
+    "name": "Ragi Mudde with Saaru",
+    "aliases": [
+      "ragi mudde",
+      "mudde",
+      "ragi ball",
+      "mudde saaru"
+    ],
+    "price": 120,
+    "category": "meals",
+    "contains": [
+      "garlic",
+      "onion"
+    ],
+    "valid_modifiers": [
+      "no garlic",
+      "no onion",
+      "less spicy",
+      "extra saaru"
     ],
     "available": true
   }

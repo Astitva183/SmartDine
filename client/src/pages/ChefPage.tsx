@@ -6,6 +6,7 @@ import type { MenuItem, TicketEvent, TicketItemStatus, TicketWithItems } from '@
 import { SD_MOTION } from '../design-system/tokens';
 import {
   closeTicket,
+  getServerNowMs,
   readyAllTicketItems,
   updateMenuAvailability,
   updateTicketItemStatus,
@@ -80,7 +81,7 @@ function mapTicketWithItemsToChef(ticket: TicketWithItems): ChefTicket {
 export function ChefPage() {
   const [activeTab, setActiveTab] = useState<ChefTab>('tickets');
   const [ticketFilter, setTicketFilter] = useState<'all' | 'pending' | 'preparing' | 'ready' | 'changed'>('all');
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number>(() => getServerNowMs());
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [printTicketId, setPrintTicketId] = useState<string | null>(null);
   const [banner, setBanner] = useState<ChefBanner | null>(null);
@@ -95,6 +96,7 @@ export function ChefPage() {
   const latestTicketsRef = useRef<TicketWithItems[]>([]);
   const latestMenuByIdRef = useRef<Map<string, MenuItem>>(new Map());
   const recentStartedAtRef = useRef<Map<string, number>>(new Map());
+  const bannerSeqRef = useRef<number>(0);
   const busyIdsRef = useRef<Set<string>>(new Set());
   isMutedRef.current = isMuted;
 
@@ -205,12 +207,6 @@ export function ChefPage() {
 
   latestTicketsRef.current = tickets;
 
-  // Live 1-second timer tick for kitchen ticket age badges
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
-
   const menuById = useMemo(() => {
     const map = new Map<string, MenuItem>();
     for (const item of menu) map.set(item.id, item);
@@ -225,6 +221,28 @@ export function ChefPage() {
       .map(mapTicketWithItemsToChef)
       .sort((a, b) => a.createdAtMs - b.createdAtMs);
   }, [tickets]);
+
+  // Live 1-second timer tick only while ticket timers are visible and tab is active
+  const hasVisibleTicketTimers = activeTab === 'tickets' && orderedTickets.length > 0;
+  useEffect(() => {
+    if (!hasVisibleTicketTimers) return;
+    setNowMs(getServerNowMs());
+    const id = window.setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        setNowMs(getServerNowMs());
+      }
+    }, 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        setNowMs(getServerNowMs());
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [hasVisibleTicketTimers]);
 
   const unavailableCount = useMemo(
     () => menu.filter((item) => !item.available).length,
@@ -329,8 +347,9 @@ export function ChefPage() {
         applyTicketLocally(updated);
 
         if (nextStatus === 'cannot_make') {
+          bannerSeqRef.current += 1;
           setBanner({
-            id: String(Date.now()),
+            id: `cannot-${bannerSeqRef.current}`,
             tone: 'kumkum',
             title: 'Marked "Can\'t do". The waiter has been told.',
             description: 'To stop new orders for it, mark it unavailable for everyone on the ticket.',
@@ -363,8 +382,9 @@ export function ChefPage() {
       try {
         const updatedItem = await updateMenuAvailability(menuItemId, false);
         applyMenuLocally(updatedItem);
+        bannerSeqRef.current += 1;
         setBanner({
-          id: String(Date.now()),
+          id: `unavail-${bannerSeqRef.current}`,
           tone: 'turmeric',
           title: `${updatedItem.name} is now off for everyone`,
           description: 'Waiter phones have been updated.',

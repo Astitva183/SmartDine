@@ -1,5 +1,5 @@
 /**
- * Dish photos, served from client/public/dishes (192px squares).
+ * Dish photos, served from client/public/dishes (640px squares, cropped and colour-graded the same way).
  * All from Wikimedia Commons under free licences; the credit is shown
  * on the home page as the licences require.
  * Generated from the Commons API; edit by hand if you swap a photo.
@@ -27,12 +27,20 @@ export const DISH_PHOTO_CREDITS: Record<string, DishPhotoCredit> = {
   curd_rice: { title: "Curd Rice.jpg", artist: "Sudharshan Shanmugasundaram", license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0", page: "https://commons.wikimedia.org/wiki/File:Curd_Rice.jpg" },
   vangi_bath: { title: "Brinjal rice bath.jpg", artist: "Vidya pmysore", license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0", page: "https://commons.wikimedia.org/wiki/File:Brinjal_rice_bath.jpg" },
   khara_bath: { title: "Upma South India.JPG", artist: "Intodustin", license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0", page: "https://commons.wikimedia.org/wiki/File:Upma_South_India.JPG" },
-  egg_kothu_parotta: { title: "Kothu Parotta.jpg", artist: "Nittu22", license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0", page: "https://commons.wikimedia.org/wiki/File:Kothu_Parotta.jpg" },
-  egg_bhurji_bun: { title: "Egg bhurji with pav and a slice of mango.jpg", artist: "Cloud2225", license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0", page: "https://commons.wikimedia.org/wiki/File:Egg_bhurji_with_pav_and_a_slice_of_mango.jpg" },
+  egg_kothu_parotta: { title: "Veg Kothu Parotta served in Tamil Nadu.JPG", artist: "KARTY JazZ", license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0", page: "https://commons.wikimedia.org/wiki/File:Veg_Kothu_Parotta_served_in_Tamil_Nadu.JPG" },
+  egg_bhurji_bun: { title: "Spicy egg bhurji @ the eggfactory.jpg", artist: "Praveen from Bangalore, India", license: "CC BY 2.0", licenseUrl: "https://creativecommons.org/licenses/by/2.0", page: "https://commons.wikimedia.org/wiki/File:Spicy_egg_bhurji_@_the_eggfactory.jpg" },
   kesari_bath: { title: "Karnataka Sweet Kesari Bath.png", artist: "Manjeshwari poet mysore", license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0", page: "https://commons.wikimedia.org/wiki/File:Karnataka_Sweet_Kesari_Bath.png" },
   filter_coffee: { title: "Indian filter coffee in Dabarah.jpg", artist: "Unknown", license: "CC BY-SA 3.0", licenseUrl: "http://creativecommons.org/licenses/by-sa/3.0/", page: "https://commons.wikimedia.org/wiki/File:Indian_filter_coffee_in_Dabarah.jpg" },
   tea: { title: "Kerala-style Glass of Chai (Tea).jpg", artist: "Navaneethpp", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0", page: "https://commons.wikimedia.org/wiki/File:Kerala-style_Glass_of_Chai_(Tea).jpg" },
-  badam_milk: { title: "Badam Milk served in a glass.jpg", artist: "Soniya k77", license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0", page: "https://commons.wikimedia.org/wiki/File:Badam_Milk_served_in_a_glass.jpg" },
+  badam_milk: { title: "Bapatla Badam Milk.jpg", artist: "Saiphani02", license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0", page: "https://commons.wikimedia.org/wiki/File:Bapatla_Badam_Milk.jpg" },
+  buttermilk: { title: "Mint lassi.jpg", artist: "Nitin", license: "CC BY-SA 2.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/2.0", page: "https://commons.wikimedia.org/wiki/File:Mint_lassi.jpg" },
+  masala_chai: { title: "Masala Chai.jpg", artist: "Ganesh Mohan T", license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0", page: "https://commons.wikimedia.org/wiki/File:Masala_Chai.jpg" },
+  akki_roti: { title: "Avarekalu akki roti.jpg", artist: "Vidya pmysore", license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0", page: "https://commons.wikimedia.org/wiki/File:Avarekalu_akki_roti.jpg" },
+  egg_dosa: { title: "Egg dosa.jpg", artist: "Sri2161k", license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0", page: "https://commons.wikimedia.org/wiki/File:Egg_dosa.jpg" },
+  puri_sagu: { title: "Indian food.jpg", artist: "jrsanthosh (Jrsanthosh (talk))", license: "CC BY-SA 3.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/3.0", page: "https://commons.wikimedia.org/wiki/File:Indian_food.jpg" },
+  ven_pongal: { title: "Ven Pongal with cashew.jpg", artist: "Sudhan Ram", license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0", page: "https://commons.wikimedia.org/wiki/File:Ven_Pongal_with_cashew.jpg" },
+  mysore_pak: { title: "Mysore pak.jpg", artist: "Charles Haynes", license: "CC BY-SA 2.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/2.0", page: "https://commons.wikimedia.org/wiki/File:Mysore_pak.jpg" },
+  ragi_mudde_saaru: { title: "Ragi Mudde - Bassaru.jpg", artist: "Akshhara", license: "CC BY-SA 3.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/3.0", page: "https://commons.wikimedia.org/wiki/File:Ragi_Mudde_-_Bassaru.jpg" },
 };
 
 /** Photo URL for a menu item, or null when there is none. */

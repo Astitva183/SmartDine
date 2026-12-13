@@ -52,7 +52,10 @@ export function useRealtimeSync({
   const onMenuUpdatedRef = useRef(onMenuUpdated);
   const onTicketEventRef = useRef(onTicketEvent);
   const syncTimerRef = useRef<number | null>(null);
+  const menuSyncTimerRef = useRef<number | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
+  const ticketAbortRef = useRef<AbortController | null>(null);
+  const menuAbortRef = useRef<AbortController | null>(null);
   const backoffAttemptRef = useRef<number>(0);
   const ticketReqSeqRef = useRef<number>(0);
   const menuReqSeqRef = useRef<number>(0);
@@ -68,35 +71,69 @@ export function useRealtimeSync({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      ticketAbortRef.current?.abort();
+      ticketAbortRef.current = null;
+      menuAbortRef.current?.abort();
+      menuAbortRef.current = null;
     };
   }, []);
 
   const refreshTickets = useCallback(async () => {
     const reqId = ++ticketReqSeqRef.current;
     const epoch = localTicketEpochRef.current;
-    const fresh = deduplicateTickets(await fetchActiveTickets());
-    if (!mountedRef.current || reqId !== ticketReqSeqRef.current || epoch !== localTicketEpochRef.current) {
-      return ticketsRef.current;
+    ticketAbortRef.current?.abort();
+    const controller = new AbortController();
+    ticketAbortRef.current = controller;
+
+    try {
+      const fresh = deduplicateTickets(await fetchActiveTickets(controller.signal));
+      if (!mountedRef.current || reqId !== ticketReqSeqRef.current || epoch !== localTicketEpochRef.current) {
+        return ticketsRef.current;
+      }
+      const prev = ticketsRef.current;
+      ticketsRef.current = fresh;
+      setTickets(fresh);
+      onTicketsUpdatedRef.current?.(fresh, prev);
+      return fresh;
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError' && reqId !== ticketReqSeqRef.current) {
+        return ticketsRef.current;
+      }
+      throw err;
+    } finally {
+      if (ticketAbortRef.current === controller) {
+        ticketAbortRef.current = null;
+      }
     }
-    const prev = ticketsRef.current;
-    ticketsRef.current = fresh;
-    setTickets(fresh);
-    onTicketsUpdatedRef.current?.(fresh, prev);
-    return fresh;
   }, []);
 
   const refreshMenu = useCallback(async () => {
     const reqId = ++menuReqSeqRef.current;
     const epoch = localMenuEpochRef.current;
-    const fresh = await fetchMenu();
-    if (!mountedRef.current || reqId !== menuReqSeqRef.current || epoch !== localMenuEpochRef.current) {
-      return menuRef.current;
+    menuAbortRef.current?.abort();
+    const controller = new AbortController();
+    menuAbortRef.current = controller;
+
+    try {
+      const fresh = await fetchMenu(controller.signal);
+      if (!mountedRef.current || reqId !== menuReqSeqRef.current || epoch !== localMenuEpochRef.current) {
+        return menuRef.current;
+      }
+      const prev = menuRef.current;
+      menuRef.current = fresh;
+      setMenu(fresh);
+      onMenuUpdatedRef.current?.(fresh, prev);
+      return fresh;
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError' && reqId !== menuReqSeqRef.current) {
+        return menuRef.current;
+      }
+      throw err;
+    } finally {
+      if (menuAbortRef.current === controller) {
+        menuAbortRef.current = null;
+      }
     }
-    const prev = menuRef.current;
-    menuRef.current = fresh;
-    setMenu(fresh);
-    onMenuUpdatedRef.current?.(fresh, prev);
-    return fresh;
   }, []);
 
   const loadAll = useCallback(async () => {
@@ -131,11 +168,17 @@ export function useRealtimeSync({
   }, [refreshTickets]);
 
   const scheduleMenuReconcile = useCallback(() => {
-    void refreshMenu().catch((err) => {
-      if (mountedRef.current) {
-        setError(err instanceof Error ? err.message : 'Failed to sync menu');
-      }
-    });
+    if (menuSyncTimerRef.current !== null) {
+      window.clearTimeout(menuSyncTimerRef.current);
+    }
+    menuSyncTimerRef.current = window.setTimeout(() => {
+      menuSyncTimerRef.current = null;
+      void refreshMenu().catch((err) => {
+        if (mountedRef.current) {
+          setError(err instanceof Error ? err.message : 'Failed to sync menu');
+        }
+      });
+    }, 90);
   }, [refreshMenu]);
 
   useEffect(() => {
@@ -236,9 +279,12 @@ export function useRealtimeSync({
             void loadAll();
           }
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-          setConnectionStatus(
-            typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'reconnecting'
-          );
+          if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            clearReconnectTimer();
+            setConnectionStatus('offline');
+            return;
+          }
+          setConnectionStatus('reconnecting');
           const delayMs = Math.min(15000, 1000 * Math.pow(2, backoffAttemptRef.current));
           backoffAttemptRef.current += 1;
 
@@ -273,6 +319,10 @@ export function useRealtimeSync({
       if (syncTimerRef.current !== null) {
         window.clearTimeout(syncTimerRef.current);
         syncTimerRef.current = null;
+      }
+      if (menuSyncTimerRef.current !== null) {
+        window.clearTimeout(menuSyncTimerRef.current);
+        menuSyncTimerRef.current = null;
       }
       clearReconnectTimer();
       cleanupChannel();

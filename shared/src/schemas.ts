@@ -65,6 +65,7 @@ export const ParseResponseSchema = z.object({
   unavailable: z.array(UnavailableItemReportSchema),
   unknown: z.array(z.string().min(1)),
   unsupported_modifiers: z.array(UnsupportedModifierReportSchema).optional(),
+  corrected_transcript: z.string().max(600).optional(),
 });
 
 export const TicketItemStatusSchema = z.enum([

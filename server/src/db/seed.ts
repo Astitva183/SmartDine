@@ -51,6 +51,24 @@ export async function seedMenuItems(
   return items.length;
 }
 
+/**
+ * Writes the dish details from data/menu_details.json into menu_items (description,
+ * ingredients, preparation, spice, veg, protein, tags). Leaves price and availability alone.
+ * Returns false when migration 002 has not added the columns yet.
+ */
+export async function syncMenuDetails(supabase: SupabaseClient): Promise<boolean> {
+  const raw = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'data', 'menu_details.json'), 'utf-8')) as Record<string, Record<string, unknown>>;
+  for (const [id, details] of Object.entries(raw)) {
+    if (id.startsWith('_')) continue;
+    const { error } = await supabase.from('menu_items').update(details).eq('id', id);
+    if (error) {
+      if (/column|schema cache|does not exist/i.test(error.message)) return false;
+      throw new Error(`Failed to sync details for ${id}: ${error.message}`);
+    }
+  }
+  return true;
+}
+
 // Allow running directly via `npm run seed`
 const isDirectExecution =
   process.argv[1] &&
@@ -68,8 +86,10 @@ if (isDirectExecution) {
 
   const supabase = createSupabaseAdminClient(env);
   seedMenuItems(supabase, { forceUpsert: true })
-    .then((count) => {
+    .then(async (count) => {
       console.log(`Seeded ${count} menu_items from data/seed_menu.json into Supabase PostgreSQL.`);
+      const synced = await syncMenuDetails(supabase);
+      console.log(synced ? 'Synced dish details from data/menu_details.json.' : 'Dish details not synced: run migration 002 first.');
     })
     .catch((err) => {
       console.error('[SmartDine Seed] Error:', err instanceof Error ? err.message : err);

@@ -1,12 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { SD_MOTION } from '../../design-system/tokens';
 import { dishPhotoUrl } from '../../data/dishPhotos';
 
 const SIZE = {
-  sm: { px: 44, box: 'h-11 w-11 rounded-xl', letter: 'text-base' },
-  md: { px: 56, box: 'h-14 w-14 rounded-2xl', letter: 'text-lg' },
-  lg: { px: 64, box: 'h-16 w-16 rounded-2xl', letter: 'text-xl' },
+  xs: { px: 44, box: 'h-11 w-11 rounded-xl', letter: 'text-base' },
+  sm: { px: 56, box: 'h-14 w-14 rounded-2xl', letter: 'text-lg' },
+  md: { px: 72, box: 'h-[72px] w-[72px] rounded-[20px]', letter: 'text-2xl' },
+  lg: { px: 88, box: 'h-[88px] w-[88px] rounded-[24px]', letter: 'text-3xl' },
 } as const;
 
 interface DishPhotoProps {
@@ -28,6 +29,9 @@ interface DishPhotoProps {
 export function DishPhoto({ menuItemId, name, size = 'md', pop = false, muted = false, className = '' }: DishPhotoProps) {
   const src = dishPhotoUrl(menuItemId);
   const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
   const s = SIZE[size];
 
   return (
@@ -44,7 +48,7 @@ export function DishPhoto({ menuItemId, name, size = 'md', pop = false, muted = 
         initial={pop ? { scale: 0.3, rotate: -16, opacity: 0 } : false}
         animate={{ scale: 1, rotate: 0, opacity: muted ? 0.45 : 1 }}
         transition={SD_MOTION.spring}
-        className={`relative block h-full w-full overflow-hidden bg-steel-2 shadow-[0_4px_10px_-4px_rgba(15,42,29,0.45)] ring-1 ring-black/5 ${s.box} ${
+        className={`group/photo relative block h-full w-full overflow-hidden bg-steel-2 shadow-[0_10px_22px_-8px_rgba(15,42,29,0.55),0_2px_4px_-1px_rgba(15,42,29,0.25)] ring-[3px] ring-paper ${s.box} ${
           muted ? 'grayscale' : ''
         }`}
       >
@@ -58,7 +62,7 @@ export function DishPhoto({ menuItemId, name, size = 'md', pop = false, muted = 
             decoding="async"
             draggable={false}
             onError={() => setFailed(true)}
-            className="h-full w-full object-cover"
+            className="h-full w-full scale-[1.04] object-cover saturate-[1.15] contrast-[1.05] transition-transform duration-500 ease-out group-hover/photo:scale-[1.14]"
           />
         ) : (
           <span className={`font-wide flex h-full w-full items-center justify-center font-bold text-ink-3 ${s.letter}`}>

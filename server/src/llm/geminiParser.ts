@@ -49,8 +49,10 @@ function stripJsonCodeFence(raw: string): string {
 export async function callGeminiJson(
   env: ServerEnv,
   systemPrompt: string,
-  userPrompt: string
+  userPrompt: string,
+  options: { temperature?: number; timeoutMs?: number } = {}
 ): Promise<unknown> {
+  const timeoutMs = options.timeoutMs ?? 11_000;
   const apiKey = env.geminiApiKey.trim();
   if (!apiKey) {
     throw new GeminiApiError(
@@ -66,7 +68,7 @@ export async function callGeminiJson(
   )}:generateContent`;
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 11_000);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   let response: Response;
   try {
@@ -88,7 +90,7 @@ export async function callGeminiJson(
         ],
         generationConfig: {
           responseMimeType: 'application/json',
-          temperature: 0.1,
+          temperature: options.temperature ?? 0.1,
         },
       }),
       signal: controller.signal,
@@ -98,7 +100,7 @@ export async function callGeminiJson(
     if (err instanceof Error && err.name === 'AbortError') {
       throw new GeminiApiError(
         504,
-        'Gemini order parsing timed out after 11s. Please try again.',
+        `Gemini timed out after ${Math.round(timeoutMs / 1000)}s. Please try again.`,
         'UPSTREAM_TIMEOUT'
       );
     }

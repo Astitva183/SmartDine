@@ -27,6 +27,77 @@ function didWaiterRequestAlternatives(transcript: string): boolean {
   );
 }
 
+/** Ingredient notes that only make sense on food. */
+const FOOD_ONLY_MODIFIERS = new Set(['no onion', 'no garlic', 'no egg']);
+
+/** Menus label drinks "beverage", "Beverages", "Drinks"... */
+const isDrink = (item: MenuItem | undefined) => Boolean(item && /beverage|drink/i.test(item.category));
+
+/**
+ * Speech recognition and the model sometimes hang "no onion" on the coffee spoken right
+ * after the dosa. Move such notes to the nearest food item added before the drink; if there
+ * is none, ask instead of guessing.
+ */
+export function moveFoodModifiersOffDrinks(
+  operations: ParseOperation[],
+  menuById: Map<string, MenuItem>
+): { modifier: string; from: string; to: string }[] {
+  const moves: { modifier: string; from: string; to: string }[] = [];
+  for (let i = 0; i < operations.length; i += 1) {
+    const op = operations[i];
+    if (op.op !== 'add_item') continue;
+    const item = menuById.get(op.menu_item_id);
+    if (!isDrink(item)) continue;
+    const stray = op.modifiers.filter((m) => FOOD_ONLY_MODIFIERS.has(m.trim().toLowerCase()));
+    if (stray.length === 0) continue;
+    op.modifiers = op.modifiers.filter((m) => !stray.includes(m));
+
+    let home: Extract<ParseOperation, { op: 'add_item' }> | null = null;
+    for (let j = i - 1; j >= 0; j -= 1) {
+      const prev = operations[j];
+      if (prev.op === 'add_item' && !isDrink(menuById.get(prev.menu_item_id))) {
+        home = prev;
+        break;
+      }
+    }
+    if (home) {
+      for (const m of stray) {
+        if (!home.modifiers.includes(m)) home.modifiers.push(m);
+        moves.push({
+          modifier: m,
+          from: item?.name ?? op.menu_item_id,
+          to: menuById.get(home.menu_item_id)?.name ?? home.menu_item_id,
+        });
+      }
+    } else {
+      operations.push({
+        op: 'ask_question',
+        question: `Which dish is "${stray.join(', ')}" for?`,
+        options: operations
+          .filter((o): o is Extract<ParseOperation, { op: 'add_item' }> => o.op === 'add_item')
+          .map((o) => menuById.get(o.menu_item_id)?.name ?? o.menu_item_id)
+          .slice(0, 4),
+        ambiguity_type: 'modifier',
+      });
+    }
+  }
+  return moves;
+}
+
+const escapeRegExp = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Keep the corrected transcript in step with modifiers moved off drinks. */
+export function applyMovesToText(text: string, moves: { modifier: string; from: string; to: string }[]) {
+  let out = text;
+  for (const { modifier, from, to } of moves) {
+    out = out.replace(new RegExp(`(${escapeRegExp(from)}[^.;]*?)[,\\s]*${escapeRegExp(modifier)}`, 'i'), '$1');
+    if (!new RegExp(`${escapeRegExp(to)}[^.;]*${escapeRegExp(modifier)}`, 'i').test(out)) {
+      out = out.replace(new RegExp(escapeRegExp(to), 'i'), `${to}, ${modifier}`);
+    }
+  }
+  return out;
+}
+
 /**
  * Enforces hard menu invariants on the backend so Gemini can never invent dishes,
  * add unavailable items, silently assume invalid quantities, or confirm unsupported modifiers.
@@ -169,11 +240,17 @@ export function validateAndSanitizeParseResponse(
     }
   }
 
+  const moves = moveFoodModifiersOffDrinks(operations, menuById);
+  const correctedTranscript = raw.corrected_transcript?.trim()
+    ? applyMovesToText(raw.corrected_transcript.trim(), moves)
+    : '';
+
   return {
     operations,
     unavailable: Array.from(unavailableMap.values()),
     unknown: Array.from(unknownSet),
     ...(unsupportedModifiers.length > 0 ? { unsupported_modifiers: unsupportedModifiers } : {}),
+    ...(correctedTranscript ? { corrected_transcript: correctedTranscript } : {}),
   };
 }
 

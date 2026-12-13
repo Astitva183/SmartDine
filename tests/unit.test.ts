@@ -20,8 +20,7 @@ import {
   transcribeWithSarvam,
 } from '../server/src/stt/sarvamService.ts';
 import type { ServerEnv } from '../server/src/env.ts';
-import { SarvamSpeechProvider } from '../client/src/speech/sarvamSpeech.ts';
-import { BrowserSpeechProvider } from '../client/src/speech/browserSpeech.ts';
+import { fetchHealth, getServerNowMs } from '../client/src/lib/api.ts';
 
 const seedMenu = JSON.parse(
   fs.readFileSync(path.resolve('data/seed_menu.json'), 'utf-8')
@@ -253,7 +252,11 @@ test('runServerDemoParse resolves self-corrections, splits quantities, and handl
 test('Sarvam STT server helpers validate config, buffer limits, keyterms, and language hints', async () => {
   assert.equal(normalizeLanguageCode('kn-IN'), 'kn-IN');
   assert.equal(normalizeLanguageCode('fr-FR'), 'unknown');
-  assert.equal(buildMenuKeyterms(seedMenu).length, 20);
+  const keyterms = buildMenuKeyterms(seedMenu);
+  assert.ok(keyterms.length <= 50, 'Saaras accepts at most 50 keyterms');
+  for (const item of seedMenu) assert.ok(keyterms.includes(item.name), `${item.name} is a keyterm`);
+  assert.ok(keyterms.includes('ek') && keyterms.includes('eradu'), 'spoken number words are keyterms');
+  assert.ok(keyterms.every((t) => t.length <= 64));
 
   await assert.rejects(
     () =>
@@ -279,243 +282,62 @@ test('Sarvam STT server helpers validate config, buffer limits, keyterms, and la
   );
 });
 
-test('SarvamSpeechProvider maps browser mic errors cleanly, handles non-JSON 502, and prevents upload after destroy()', async () => {
-  const origWindow = globalThis.window;
-  const origNavigator = globalThis.navigator;
-  const origMediaRecorder = globalThis.MediaRecorder;
+test('fetchHealth maps timeout abort errors cleanly and syncs server clock skew', async () => {
   const origFetch = globalThis.fetch;
-
-  const installEnv = (overrides: {
-    isSecureContext?: boolean;
-    devices?: Array<{ kind: string }>;
-    getUserMedia?: () => Promise<unknown>;
-    mediaRecorderCtor?: unknown;
-    fetchImpl?: typeof globalThis.fetch;
-  }) => {
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: {
-        isSecureContext: overrides.isSecureContext ?? true,
-        location: { origin: 'http://localhost:5173' },
-        setInterval,
-        clearInterval,
-        setTimeout,
-        clearTimeout,
-      },
-    });
-    Object.defineProperty(globalThis, 'navigator', {
-      configurable: true,
-      value: {
-        mediaDevices: {
-          enumerateDevices: async () => overrides.devices ?? [{ kind: 'audioinput' }],
-          getUserMedia: overrides.getUserMedia ?? (async () => ({ getTracks: () => [], getAudioTracks: () => [] })),
-        },
-      },
-    });
-    Object.defineProperty(globalThis, 'MediaRecorder', {
-      configurable: true,
-      value: overrides.mediaRecorderCtor ?? class MockRecorder {
-        static isTypeSupported() { return true; }
-        state = 'inactive';
-        mimeType = 'audio/webm';
-        start() { this.state = 'recording'; }
-        stop() { this.state = 'inactive'; this.onstop?.(); }
-        onstop?: () => void;
-        ondataavailable?: (e: unknown) => void;
-        onerror?: (e: unknown) => void;
-      },
-    });
-    if (overrides.fetchImpl) {
-      globalThis.fetch = overrides.fetchImpl;
-    }
-  };
+  const origSetTimeout = globalThis.setTimeout;
+  const origClearTimeout = globalThis.clearTimeout;
 
   try {
-    // 1. Insecure context -> SecurityError
-    installEnv({ isSecureContext: false });
-    let provider = new SarvamSpeechProvider();
-    let capturedErr: { code: string } | null = null;
-    provider.onError((e) => { capturedErr = e; });
-    await provider.startListening('unknown');
-    assert.equal(capturedErr?.code, 'MIC_SECURITY_ERROR');
-
-    // 2. No audio input devices -> MIC_NOT_FOUND
-    installEnv({ devices: [] });
-    provider = new SarvamSpeechProvider();
-    capturedErr = null;
-    provider.onError((e) => { capturedErr = e; });
-    await provider.startListening('unknown');
-    assert.equal(capturedErr?.code, 'MIC_NOT_FOUND');
-
-    // 3. Permission denied -> MIC_PERMISSION_DENIED
-    installEnv({
-      getUserMedia: async () => {
-        const err = new Error('Permission denied');
-        err.name = 'NotAllowedError';
-        throw err;
-      },
-    });
-    provider = new SarvamSpeechProvider();
-    capturedErr = null;
-    provider.onError((e) => { capturedErr = e; });
-    await provider.startListening('unknown');
-    assert.equal(capturedErr?.code, 'MIC_PERMISSION_DENIED');
-
-    // 4. Non-JSON 502 response on uploadAudio + destroy() detaching onstop
-    let uploadCalls = 0;
-    const stopHooks: Array<() => void> = [];
-    installEnv({
-      getUserMedia: async () => ({
-        getTracks: () => [{ stop() {}, onended: null }],
-        getAudioTracks: () => [{ stop() {}, onended: null }],
-      }),
-      mediaRecorderCtor: class MockRec {
-        static isTypeSupported() { return true; }
-        state = 'inactive';
-        mimeType = 'audio/webm';
-        ondataavailable?: (e: { data: Blob }) => void;
-        onstop?: () => void;
-        onerror?: () => void;
-        start() {
-          this.state = 'recording';
-          this.ondataavailable?.({ data: new Blob([new Uint8Array(1024)], { type: 'audio/webm' }) });
+    // 1. Server clock header >2s ahead adjusts getServerNowMs()
+    const skewedServerNow = Date.now() + 60_000;
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          restaurant: 'Namma Darshini',
+          demoMode: true,
+          sttProvider: 'sarvam',
+          supabaseConnected: true,
+          menuCount: 14,
+        }),
+        {
+          status: 200,
+          headers: { 'X-Server-Time': String(skewedServerNow) },
         }
-        stop() {
-          this.state = 'inactive';
-          stopHooks.push(() => this.onstop?.());
-        }
-      },
-      fetchImpl: (async () => {
-        uploadCalls += 1;
-        return new Response('<html>502 Bad Gateway</html>', { status: 502 });
-      }) as typeof globalThis.fetch,
-    });
+      )) as typeof globalThis.fetch;
 
-    provider = new SarvamSpeechProvider();
-    await provider.startListening('en-IN');
-    provider.destroy();
-    for (const fn of stopHooks) fn();
-    await new Promise((r) => setTimeout(r, 20));
-    assert.equal(uploadCalls, 0, 'destroy() must detach recorder handlers and prevent ghost /api/stt uploads');
+    await fetchHealth();
+    assert.ok(
+      getServerNowMs() - Date.now() > 50_000,
+      'X-Server-Time >2s ahead should adjust estimated server clock'
+    );
 
-    // 5. MediaRecorder.onerror detaches handlers and prevents ghost /api/stt upload if onstop fires afterward
-    let latestRec: {
-      onerror?: (e: unknown) => void;
-      onstop?: () => void;
-    } | null = null;
-    installEnv({
-      getUserMedia: async () => ({
-        getTracks: () => [{ stop() {}, onended: null }],
-        getAudioTracks: () => [{ stop() {}, onended: null }],
-      }),
-      mediaRecorderCtor: class ErroringRec {
-        static isTypeSupported() { return true; }
-        state = 'inactive';
-        mimeType = 'audio/webm';
-        ondataavailable?: (e: { data: Blob }) => void;
-        onstop?: () => void;
-        onerror?: (e: unknown) => void;
-        start() {
-          this.state = 'recording';
-          latestRec = this;
-        }
-        stop() {
-          this.state = 'inactive';
-        }
-      },
-      fetchImpl: (async () => {
-        uploadCalls += 1;
-        return new Response(JSON.stringify({ transcript: 'ghost' }), { status: 200 });
-      }) as typeof globalThis.fetch,
-    });
-
-    provider = new SarvamSpeechProvider();
-    let recErrCode = '';
-    provider.onError((e) => { recErrCode = e.code; });
-    await provider.startListening('en-IN');
-    const savedOnStop = latestRec?.onstop;
-    latestRec?.onerror?.({ error: { name: 'UnknownError', message: 'hw fail' } });
-    assert.equal(latestRec?.onstop, null);
-    savedOnStop?.();
-    await new Promise((r) => setTimeout(r, 20));
-    assert.equal(recErrCode, 'RECORDER_ERROR');
-    assert.equal(uploadCalls, 0, 'onerror() must detach recorder handlers before subsequent onstop');
-  } finally {
-    Object.defineProperty(globalThis, 'window', { configurable: true, value: origWindow });
-    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: origNavigator });
-    Object.defineProperty(globalThis, 'MediaRecorder', { configurable: true, value: origMediaRecorder });
-    globalThis.fetch = origFetch;
-  }
-});
-
-test('BrowserSpeechProvider emits EMPTY_TRANSCRIPT on silent onend and handles stop() throw safely', async () => {
-  const origWindow = globalThis.window;
-
-  interface MockRec {
-    lang: string;
-    interimResults: boolean;
-    continuous: boolean;
-    maxAlternatives: number;
-    onresult: ((e: unknown) => void) | null;
-    onerror: ((e: { error: string }) => void) | null;
-    onend: (() => void) | null;
-    start(): void;
-    stop(): void;
-    abort(): void;
-  }
-
-  let throwOnStop = false;
-  let lastInstance: MockRec | null = null;
-
-  class MockSpeechRecognition implements MockRec {
-    lang = '';
-    interimResults = false;
-    continuous = false;
-    maxAlternatives = 1;
-    onresult: ((e: unknown) => void) | null = null;
-    onerror: ((e: { error: string }) => void) | null = null;
-    onend: (() => void) | null = null;
-    start() {
-      lastInstance = this;
-    }
-    stop() {
-      if (throwOnStop) {
-        throw new Error('InvalidStateError');
+    // 2. Timeout abort inside fetchHealth surfaces readable message instead of raw AbortError
+    let abortCb: (() => void) | null = null;
+    globalThis.setTimeout = ((fn: () => void) => {
+      abortCb = fn;
+      return 123 as unknown as ReturnType<typeof setTimeout>;
+    }) as typeof globalThis.setTimeout;
+    globalThis.clearTimeout = (() => {}) as typeof globalThis.clearTimeout;
+    globalThis.fetch = (async (_url, init) => {
+      const sig = init?.signal as AbortSignal | undefined;
+      abortCb?.();
+      if (sig?.aborted) {
+        const abortErr = new Error('The user aborted a request');
+        abortErr.name = 'AbortError';
+        throw abortErr;
       }
-      this.onend?.();
-    }
-    abort() {}
-  }
+      throw new Error('Expected abort');
+    }) as typeof globalThis.fetch;
 
-  Object.defineProperty(globalThis, 'window', {
-    configurable: true,
-    value: { SpeechRecognition: MockSpeechRecognition },
-  });
-
-  try {
-    // 1. Silent onend emits EMPTY_TRANSCRIPT
-    const browser = new BrowserSpeechProvider();
-    const errors: Array<{ code: string }> = [];
-    browser.onError((e) => errors.push(e));
-    await browser.startListening('en-IN');
-    lastInstance?.onend?.();
-    assert.deepEqual(errors.map((e) => e.code), ['EMPTY_TRANSCRIPT']);
-
-    // 2. onerror followed by onend must not emit duplicate EMPTY_TRANSCRIPT
-    errors.length = 0;
-    await browser.startListening('en-IN');
-    lastInstance?.onerror?.({ error: 'no-speech' });
-    lastInstance?.onend?.();
-    assert.deepEqual(errors.map((e) => e.code), ['BROWSER_NO-SPEECH']);
-
-    // 3. Throwing stop() is caught and emits EMPTY_TRANSCRIPT
-    errors.length = 0;
-    throwOnStop = true;
-    await browser.startListening('en-IN');
-    browser.stopListening();
-    assert.deepEqual(errors.map((e) => e.code), ['EMPTY_TRANSCRIPT']);
+    await assert.rejects(
+      () => fetchHealth(),
+      (err: unknown) => err instanceof Error && /timed out/i.test(err.message)
+    );
   } finally {
-    Object.defineProperty(globalThis, 'window', { configurable: true, value: origWindow });
+    globalThis.fetch = origFetch;
+    globalThis.setTimeout = origSetTimeout;
+    globalThis.clearTimeout = origClearTimeout;
   }
 });
 

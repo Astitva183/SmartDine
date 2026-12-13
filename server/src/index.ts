@@ -10,23 +10,36 @@ import {
   validateSttEnv,
 } from './env.js';
 import { createSupabaseAdminClient } from './db/supabase.js';
-import { seedMenuItems } from './db/seed.js';
+import { seedMenuItems, syncMenuDetails } from './db/seed.js';
 import { MenuRepository, TicketRepository } from './db/repository.js';
+import { DinerRepository } from './db/dinerRepository.js';
 import { createMenuRouter } from './routes/menu.js';
 import { createTicketsRouter } from './routes/tickets.js';
 import { createSttRouter } from './routes/stt.js';
 import { createParseRouter } from './routes/parse.js';
+import { createSessionsRouter } from './routes/sessions.js';
+import { createOrdersRouter } from './routes/orders.js';
+import { createStaffRouter } from './routes/staff.js';
+import { createReviewsRouter } from './routes/reviews.js';
+import type { DinerDeps } from './routes/dinerShared.js';
 import { withTimeout } from './utils.js';
+import { hasSarvamTtsConfig } from './tts/sarvamTts.js';
 
 const env = loadEnv();
 const app = express();
-app.use(cors());
+app.use(cors({ exposedHeaders: ['X-Server-Time'] }));
 app.use(express.json());
+app.use((_req, res, next) => {
+  res.setHeader('X-Server-Time', String(Date.now()));
+  next();
+});
 
 const supabaseConfigured = hasSupabaseServerConfig(env);
 const supabase = supabaseConfigured ? createSupabaseAdminClient(env) : null;
 const menuRepo = supabase ? new MenuRepository(supabase) : null;
 const ticketRepo = supabase ? new TicketRepository(supabase) : null;
+const dinerRepo = supabase && ticketRepo ? new DinerRepository(supabase, ticketRepo) : null;
+let dinerTablesReady: boolean | null = null;
 
 app.get('/api/health', async (_req, res) => {
   if (!menuRepo) {
@@ -59,6 +72,12 @@ app.get('/api/health', async (_req, res) => {
       geminiConfigured: hasGeminiConfig(env),
       supabaseConnected: true,
       menuCount,
+      // Voice: Sarvam hears (STT) and speaks (TTS); Gemini understands
+      ttsProvider: env.ttsProvider,
+      sarvamTtsConfigured: hasSarvamTtsConfig(env),
+      sarvamTtsModel: env.sarvamTtsModel,
+      // false until supabase/migrations/002_diner_ai_ordering.sql has been run
+      dinerOrderingReady: dinerTablesReady,
     });
   } catch (err) {
     res.status(503).json({
@@ -75,9 +94,25 @@ app.get('/api/health', async (_req, res) => {
   }
 });
 
+const dinerDeps: DinerDeps = {
+  env,
+  restaurant: SMARTDINE_CONFIG.restaurantName,
+  getMenuRepo: () => menuRepo,
+  getDinerRepo: () => dinerRepo,
+};
+
 app.use('/api/menu', createMenuRouter(() => menuRepo));
-app.use('/api/tickets', createTicketsRouter(() => ticketRepo));
+app.use('/api/tickets', createTicketsRouter(() => ticketRepo, { onClosed: (id) => dinerRepo?.onTicketClosed(id) ?? Promise.resolve() }));
 app.use('/api/stt', createSttRouter(env, () => menuRepo));
+
+// Diner-facing AI ordering: the AI assistant takes the order instead of a waiter
+app.use('/api/sessions', createSessionsRouter(dinerDeps));
+app.use('/api/orders', createOrdersRouter(dinerDeps));
+app.use('/api/staff', createStaffRouter(dinerDeps));
+app.use('/api/reviews', createReviewsRouter(dinerDeps));
+
+// Deprecated: the waiter's voice order parser. Kept only until the diner front end
+// replaces the waiter screen; remove with client/src/pages/WaiterPage.tsx.
 app.use('/api/parse', createParseRouter(env, () => menuRepo));
 
 app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
@@ -114,8 +149,18 @@ function start() {
 
   if (supabase) {
     void seedMenuItems(supabase, { forceUpsert: false })
-      .then((count) => {
+      .then(async (count) => {
         console.log(`[SmartDine Server] Supabase connected (menu_items=${count})`);
+        dinerTablesReady = await syncMenuDetails(supabase);
+        if (dinerTablesReady) {
+          const { error } = await supabase.from('table_sessions').select('id').limit(1);
+          dinerTablesReady = !error;
+        }
+        if (!dinerTablesReady) {
+          console.warn(
+            '[SmartDine Server] Diner ordering tables are missing: run supabase/migrations/002_diner_ai_ordering.sql in the Supabase SQL editor.'
+          );
+        }
       })
       .catch((err) => {
         console.warn(
