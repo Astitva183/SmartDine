@@ -20,8 +20,10 @@ type Scene = {
 };
 
 function useCanvasScene(
-  makeScene: (ctx: CanvasRenderingContext2D, getDpr: () => number) => Scene,
-  animate: boolean
+  makeScene: (ctx: CanvasRenderingContext2D, getDpr: () => number, canvas: HTMLCanvasElement) => Scene,
+  animate: boolean,
+  /** Fill the parent element instead of the window, and pause while it is off screen */
+  contained = false
 ) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -31,15 +33,17 @@ function useCanvasScene(
     if (!canvas || !ctx) return;
 
     let dpr = 1;
-    const scene = makeScene(ctx, () => dpr);
+    const scene = makeScene(ctx, () => dpr, canvas);
+    let onScreen = true;
     let raf = 0;
     const start = performance.now();
     let last = start;
 
     const resize = () => {
       dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      const w = window.innerWidth;
-      const h = window.innerHeight;
+      const box = contained ? canvas.parentElement?.getBoundingClientRect() : null;
+      const w = box ? Math.max(1, Math.round(box.width)) : window.innerWidth;
+      const h = box ? Math.max(1, Math.round(box.height)) : window.innerHeight;
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
       scene.resize(w, h);
@@ -55,7 +59,7 @@ function useCanvasScene(
 
     const onVisibility = () => {
       cancelAnimationFrame(raf);
-      if (animate && document.visibilityState === 'visible') {
+      if (animate && onScreen && document.visibilityState === 'visible') {
         last = performance.now();
         raf = requestAnimationFrame(frame);
       }
@@ -66,7 +70,22 @@ function useCanvasScene(
     document.addEventListener('visibilitychange', onVisibility);
     if (animate) raf = requestAnimationFrame(frame);
 
+    // Section canvases follow their section's size and sleep while scrolled away
+    let ro: ResizeObserver | null = null;
+    let io: IntersectionObserver | null = null;
+    if (contained && canvas.parentElement) {
+      ro = new ResizeObserver(() => resize());
+      ro.observe(canvas.parentElement);
+      io = new IntersectionObserver(([entry]) => {
+        onScreen = entry.isIntersecting;
+        onVisibility();
+      });
+      io.observe(canvas.parentElement);
+    }
+
     return () => {
+      ro?.disconnect();
+      io?.disconnect();
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', onVisibility);
@@ -74,21 +93,70 @@ function useCanvasScene(
     };
     // makeScene is defined per component and reads live values through refs
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [animate]);
+  }, [animate, contained]);
 
   return canvasRef;
 }
 
 const CANVAS_CLASS = 'pointer-events-none fixed inset-0 -z-10 h-full w-full';
+const SECTION_CANVAS_CLASS = 'pointer-events-none absolute inset-0 -z-10 h-full w-full';
+
+/** Smoothed cursor for canvas scenes: position, whether it is on the page, and how fast it moves. */
+function trackPointer() {
+  const p = { x: -9999, y: -9999, tx: -9999, ty: -9999, on: false, presence: 0, speed: 0 };
+  const onMove = (e: PointerEvent) => {
+    p.tx = e.clientX;
+    p.ty = e.clientY;
+    if (!p.on) {
+      p.x = p.tx;
+      p.y = p.ty;
+    }
+    p.on = true;
+  };
+  const onLeave = () => {
+    p.on = false;
+  };
+  window.addEventListener('pointermove', onMove, { passive: true });
+  document.documentElement.addEventListener('pointerleave', onLeave);
+  return {
+    p,
+    step(dt: number) {
+      const k = 1 - Math.exp(-(dt || 0.016) * 12);
+      const ox = p.x;
+      const oy = p.y;
+      p.x += (p.tx - p.x) * k;
+      p.y += (p.ty - p.y) * k;
+      const v = Math.hypot(p.x - ox, p.y - oy) / Math.max(dt || 0.016, 0.001);
+      p.speed += (v - p.speed) * Math.min(1, (dt || 0.016) * 8);
+      p.presence += ((p.on ? 1 : 0) - p.presence) * Math.min(1, (dt || 0.016) * 4);
+    },
+    dispose() {
+      window.removeEventListener('pointermove', onMove);
+      document.documentElement.removeEventListener('pointerleave', onLeave);
+    },
+  };
+}
 
 /* ------------------------------------------------------------------ */
 /* Home: kolam                                                         */
 /* ------------------------------------------------------------------ */
 
-export function KolamBackdrop() {
+export function KolamBackdrop({
+  tone = 'light',
+  contained = false,
+  focus = 0.4,
+}: {
+  /** light: ink lines for steel pages. dark: chalk lines for chalkboard sections */
+  tone?: 'light' | 'dark';
+  /** Draw inside the parent section (which needs relative + isolate) instead of the whole window */
+  contained?: boolean;
+  /** Where the pattern's centre sits, as a fraction of the height */
+  focus?: number;
+} = {}) {
   const reduceMotion = Boolean(useReducedMotion());
+  const dark = tone === 'dark';
 
-  const ref = useCanvasScene((ctx, getDpr) => {
+  const ref = useCanvasScene((ctx, getDpr, canvas) => {
     const S = 58; // dot spacing
     const BAND = S * 1.5; // reveal rings are built in distance bands
     const DIAMOND_LEN = 150;
@@ -153,7 +221,8 @@ export function KolamBackdrop() {
       }
     };
 
-    const BASE = 'rgba(15, 42, 29, 0.085)';
+    const BASE = dark ? 'rgba(238, 242, 234, 0.075)' : 'rgba(15, 42, 29, 0.085)';
+    const GLOW = dark ? ['rgba(255, 196, 40, ', 'rgba(244, 180, 0, '] : ['rgba(212, 150, 0, ', 'rgba(232, 168, 0, '];
 
     return {
       resize(nw, nh) {
@@ -172,12 +241,19 @@ export function KolamBackdrop() {
         pointer.y += (pointer.ty - pointer.y) * k;
         pointer.glow += ((pointer.on && !reduceMotion ? 1 : 0) - pointer.glow) * Math.min(1, (dt || 1) * 3);
 
-        const scroll = window.scrollY;
+        // In a section the pointer is measured from the section's corner, and the
+        // pattern turns as the section scrolls past rather than with the page
+        const box = contained ? canvas.getBoundingClientRect() : null;
+        const ox = box ? box.left : 0;
+        const oy = box ? box.top : 0;
+        const lx = pointer.x - ox;
+        const ly = pointer.y - oy;
+        const scroll = box ? -box.top : window.scrollY;
         const angle = reduceMotion ? 0.12 : t * 0.01 + scroll * 0.0005;
-        const px = pointer.on ? (pointer.x / w - 0.5) * -18 : 0;
-        const py = pointer.on ? (pointer.y / h - 0.5) * -18 : 0;
+        const px = pointer.on ? (lx / w - 0.5) * -18 : 0;
+        const py = pointer.on ? (ly / h - 0.5) * -18 : 0;
         const cx = w / 2 + px;
-        const cy = h * 0.4 + py - scroll * 0.15;
+        const cy = h * focus + py - (box ? 0 : scroll * 0.15);
 
         ctx.translate(cx, cy);
         ctx.rotate(angle);
@@ -185,15 +261,15 @@ export function KolamBackdrop() {
         // Pointer position in pattern space for the turmeric torch
         let style: string | CanvasGradient = BASE;
         if (pointer.glow > 0.01) {
-          const dx = pointer.x - cx;
-          const dy = pointer.y - cy;
+          const dx = lx - cx;
+          const dy = ly - cy;
           const cos = Math.cos(-angle);
           const sin = Math.sin(-angle);
           const gx = dx * cos - dy * sin;
           const gy = dx * sin + dy * cos;
           const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, 280);
-          g.addColorStop(0, `rgba(212, 150, 0, ${0.85 * pointer.glow})`);
-          g.addColorStop(0.4, `rgba(232, 168, 0, ${0.32 * pointer.glow})`);
+          g.addColorStop(0, `${GLOW[0]}${(dark ? 0.7 : 0.85) * pointer.glow})`);
+          g.addColorStop(0.4, `${GLOW[1]}${(dark ? 0.26 : 0.32) * pointer.glow})`);
           g.addColorStop(1, BASE);
           style = g;
         }
@@ -234,9 +310,9 @@ export function KolamBackdrop() {
         document.documentElement.removeEventListener('pointerleave', onLeave);
       },
     };
-  }, !reduceMotion);
+  }, !reduceMotion, contained);
 
-  return <canvas ref={ref} aria-hidden="true" className={CANVAS_CLASS} />;
+  return <canvas ref={ref} aria-hidden="true" className={contained ? SECTION_CANVAS_CLASS : CANVAS_CLASS} />;
 }
 
 /* ------------------------------------------------------------------ */
@@ -263,7 +339,8 @@ export function KitchenSteamBackdrop() {
       sctx.fillRect(0, 0, 128, 128);
     }
 
-    type Puff = { x: number; y: number; r: number; vy: number; life: number; max: number; seed: number };
+    const cursor = trackPointer();
+    type Puff = { x: number; y: number; r: number; vy: number; life: number; max: number; seed: number; ox?: number; oy?: number };
     type Mote = { x: number; y: number; vx: number; vy: number; s: number; a: number; seed: number };
     let puffs: Puff[] = [];
     let motes: Mote[] = [];
@@ -306,7 +383,20 @@ export function KitchenSteamBackdrop() {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, w, h);
 
-        // Steam
+        cursor.step(dt);
+        const cp = cursor.p;
+
+        // Heat lamp: a warm pool of light where the cursor is
+        if (cp.presence > 0.01) {
+          const lamp = ctx.createRadialGradient(cp.x, cp.y, 0, cp.x, cp.y, 320);
+          lamp.addColorStop(0, `rgba(255, 184, 80, ${0.3 * cp.presence})`);
+          lamp.addColorStop(0.45, `rgba(255, 160, 60, ${0.11 * cp.presence})`);
+          lamp.addColorStop(1, 'rgba(255, 160, 60, 0)');
+          ctx.fillStyle = lamp;
+          ctx.fillRect(cp.x - 320, cp.y - 320, 640, 640);
+        }
+
+        // Steam, parting around the cursor
         for (let i = 0; i < puffs.length; i++) {
           const p = puffs[i];
           p.life += dt;
@@ -318,15 +408,43 @@ export function KitchenSteamBackdrop() {
           const lifeT = p.life / p.max;
           const sway = Math.sin(t * 0.5 + p.seed) * 26 * lifeT + Math.sin(t * 0.21 + p.seed * 2) * 14;
           const size = p.r * (1 + lifeT * 1.8);
+          let tx = 0;
+          let ty = 0;
+          if (cp.presence > 0.01) {
+            const dx = p.x + sway - cp.x;
+            const dy = p.y - cp.y;
+            const d = Math.hypot(dx, dy) || 1;
+            const reach = 120 + size * 0.6;
+            if (d < reach) {
+              const push = (1 - d / reach) ** 2 * 140 * cp.presence;
+              tx = (dx / d) * push;
+              ty = (dy / d) * push;
+            }
+          }
+          p.ox = (p.ox ?? 0) + (tx - (p.ox ?? 0)) * Math.min(1, dt * 5);
+          p.oy = (p.oy ?? 0) + (ty - (p.oy ?? 0)) * Math.min(1, dt * 5);
           ctx.globalAlpha = Math.sin(Math.PI * lifeT) * 0.11;
-          ctx.drawImage(sprite, p.x + sway - size, p.y - size, size * 2, size * 2);
+          ctx.drawImage(sprite, p.x + sway + p.ox - size, p.y + p.oy - size, size * 2, size * 2);
         }
 
         // Chalk dust
         ctx.fillStyle = 'rgb(236, 240, 232)';
         for (const m of motes) {
-          m.x += (m.vx + Math.sin(t * 0.7 + m.seed) * 4) * dt;
-          m.y += m.vy * dt;
+          // Dust swirls around the cursor like air over a hot pan
+          let swirlX = 0;
+          let swirlY = 0;
+          if (cp.presence > 0.01) {
+            const dx = m.x - cp.x;
+            const dy = m.y - cp.y;
+            const d = Math.hypot(dx, dy) || 1;
+            if (d < 180) {
+              const f = (1 - d / 180) * 120 * cp.presence;
+              swirlX = (-dy / d) * f + (dx / d) * f * 0.25;
+              swirlY = (dx / d) * f + (dy / d) * f * 0.25;
+            }
+          }
+          m.x += (m.vx + Math.sin(t * 0.7 + m.seed) * 4 + swirlX) * dt;
+          m.y += (m.vy + swirlY) * dt;
           if (m.y < -4) m.y = h + 4;
           if (m.x < -4) m.x = w + 4;
           if (m.x > w + 4) m.x = -4;
@@ -334,6 +452,9 @@ export function KitchenSteamBackdrop() {
           ctx.fillRect(m.x, m.y, m.s, m.s);
         }
         ctx.globalAlpha = 1;
+      },
+      dispose() {
+        cursor.dispose();
       },
     };
   }, !reduceMotion);
@@ -378,17 +499,34 @@ const FONT_FOR = {
 
 export type VoiceBackdropMode = 'idle' | 'listening' | 'thinking';
 
-export function VoiceBackdrop({ mode, level = 0 }: { mode: VoiceBackdropMode; level?: number }) {
+export function VoiceBackdrop({
+  mode,
+  level = 0,
+  subscribeLevel,
+}: {
+  mode: VoiceBackdropMode;
+  level?: number;
+  subscribeLevel?: (listener: (avg: number) => void) => () => void;
+}) {
   const reduceMotion = Boolean(useReducedMotion());
   const live = useRef({ mode, level });
   live.current.mode = mode;
-  live.current.level = level;
+  if (!subscribeLevel) {
+    live.current.level = level;
+  }
+
+  useEffect(() => {
+    if (!subscribeLevel) return;
+    return subscribeLevel((avg) => {
+      live.current.level = avg;
+    });
+  }, [subscribeLevel]);
 
   const ref = useCanvasScene((ctx, getDpr) => {
     let w = 0;
     let h = 0;
     const origin = { x: 0, y: 0 };
-    let originCheckedAt = -1;
+    let disposed = false;
 
     const locateMic = () => {
       const el = document.querySelector('[data-mic-origin]');
@@ -402,7 +540,11 @@ export function VoiceBackdrop({ mode, level = 0 }: { mode: VoiceBackdropMode; le
       }
     };
 
-    type Word = { x: number; y: number; vy: number; size: number; a: number; i: number; seed: number; glow: number };
+    const cursor = trackPointer();
+    type Word = { x: number; y: number; vy: number; size: number; a: number; i: number; seed: number; glow: number; ox: number; oy: number };
+    type Ripple = { x: number; y: number; r: number; a: number };
+    let ripples: Ripple[] = [];
+    let nextRippleAt = 0;
     type Ring = { r: number; strength: number; dir: 1 | -1; color: 'turmeric' | 'leaf' };
     let words: Word[] = [];
     let rings: Ring[] = [];
@@ -415,7 +557,6 @@ export function VoiceBackdrop({ mode, level = 0 }: { mode: VoiceBackdropMode; le
     type Sprite = { img: HTMLCanvasElement; w: number; h: number };
     const COLORS = { ink: 'rgb(15, 42, 29)', turmeric: 'rgb(184, 122, 0)', leaf: 'rgb(30, 122, 70)' };
     let sprites: Record<keyof typeof COLORS, Sprite[]> = { ink: [], turmeric: [], leaf: [] };
-    let disposed = false;
     const buildSprites = () => {
       const scale = 2; // crisp when scaled up on glow and on retina screens
       const next = { ink: [], turmeric: [], leaf: [] } as typeof sprites;
@@ -446,6 +587,8 @@ export function VoiceBackdrop({ mode, level = 0 }: { mode: VoiceBackdropMode; le
     void document.fonts?.ready.then(() => {
       if (!disposed) buildSprites();
     });
+    const onScroll = () => locateMic();
+    window.addEventListener('scroll', onScroll, { passive: true });
 
     return {
       resize(nw, nh) {
@@ -462,6 +605,8 @@ export function VoiceBackdrop({ mode, level = 0 }: { mode: VoiceBackdropMode; le
           i: k % ORDER_WORDS.length,
           seed: Math.random() * 100,
           glow: 0,
+          ox: 0,
+          oy: 0,
         }));
       },
       draw(t, dt) {
@@ -469,15 +614,11 @@ export function VoiceBackdrop({ mode, level = 0 }: { mode: VoiceBackdropMode; le
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, w, h);
 
-        if (t - originCheckedAt > 0.4) {
-          locateMic();
-          originCheckedAt = t;
-        }
-
         const { mode: m, level: lv } = live.current;
         const maxR = Math.hypot(w, h);
         if (m !== lastMode) {
-          // React straight away when the mic opens or the order starts being read
+          // Re-measure mic button origin and react straight away on mode transitions
+          locateMic();
           nextRingAt = t;
           lastMode = m;
         }
@@ -511,6 +652,33 @@ export function VoiceBackdrop({ mode, level = 0 }: { mode: VoiceBackdropMode; le
           return true;
         });
 
+        cursor.step(dt);
+        const cp = cursor.p;
+
+        // The cursor carries a soft turmeric halo and leaves ripples when it moves fast
+        if (cp.presence > 0.01) {
+          const halo = ctx.createRadialGradient(cp.x, cp.y, 0, cp.x, cp.y, 170);
+          halo.addColorStop(0, `rgba(244, 180, 0, ${0.2 * cp.presence})`);
+          halo.addColorStop(1, 'rgba(244, 180, 0, 0)');
+          ctx.fillStyle = halo;
+          ctx.fillRect(cp.x - 170, cp.y - 170, 340, 340);
+          if (!reduceMotion && cp.speed > 260 && t >= nextRippleAt) {
+            ripples.push({ x: cp.x, y: cp.y, r: 6, a: Math.min(0.5, cp.speed / 2400) });
+            nextRippleAt = t + 0.08;
+          }
+        }
+        ripples = ripples.filter((rp) => {
+          rp.r += 140 * dt;
+          rp.a -= 0.7 * dt;
+          if (rp.a <= 0) return false;
+          ctx.strokeStyle = `rgba(222, 160, 0, ${rp.a})`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+          ctx.stroke();
+          return true;
+        });
+
         // Words float up; a passing ring lights them turmeric (or pulls them in while thinking)
         for (const wd of words) {
           if (!reduceMotion) {
@@ -529,6 +697,23 @@ export function VoiceBackdrop({ mode, level = 0 }: { mode: VoiceBackdropMode; le
             const gap = Math.abs(d - ring.r);
             if (gap < 70) hit = Math.max(hit, (1 - gap / 70) * Math.min(1, ring.strength * 1.4));
           }
+          // Words step out of the cursor's way and light up as it passes
+          let tx = 0;
+          let ty = 0;
+          if (cp.presence > 0.01) {
+            const ex = wd.x - cp.x;
+            const ey = wd.y - cp.y;
+            const ed = Math.hypot(ex, ey) || 1;
+            if (ed < 190) {
+              const near = 1 - ed / 190;
+              const push = near * near * 90 * cp.presence;
+              tx = (ex / ed) * push;
+              ty = (ey / ed) * push;
+              hit = Math.max(hit, near * 0.9 * cp.presence);
+            }
+          }
+          wd.ox += (tx - wd.ox) * Math.min(1, dt * 7);
+          wd.oy += (ty - wd.oy) * Math.min(1, dt * 7);
           wd.glow += (hit - wd.glow) * Math.min(1, dt * 10);
 
           const word = ORDER_WORDS[wd.i];
@@ -540,8 +725,8 @@ export function VoiceBackdrop({ mode, level = 0 }: { mode: VoiceBackdropMode; le
           if (!sprite) continue;
           const k = (wd.size * (1 + wd.glow * 0.18)) / SPRITE_PX;
           const pull = lit && m === 'thinking' ? wd.glow * 0.08 : 0;
-          const cx = wd.x + wobble - dx * pull;
-          const cy = wd.y - dy * pull;
+          const cx = wd.x + wobble - dx * pull + wd.ox;
+          const cy = wd.y - dy * pull + wd.oy;
           ctx.globalAlpha = lit ? Math.min(1, wd.a + lift * (m === 'thinking' ? 0.45 : 0.5)) : wd.a;
           ctx.drawImage(sprite.img, cx - (sprite.w * k) / 2, cy - (sprite.h * k) / 2, sprite.w * k, sprite.h * k);
         }
@@ -549,6 +734,8 @@ export function VoiceBackdrop({ mode, level = 0 }: { mode: VoiceBackdropMode; le
       },
       dispose() {
         disposed = true;
+        window.removeEventListener('scroll', onScroll);
+        cursor.dispose();
       },
     };
   }, !reduceMotion);

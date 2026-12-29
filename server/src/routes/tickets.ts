@@ -20,7 +20,10 @@ function handleRouteError(res: Response, err: unknown, fallbackMessage: string) 
   });
 }
 
-export function createTicketsRouter(getRepo: () => TicketRepository | null): Router {
+export function createTicketsRouter(
+  getRepo: () => TicketRepository | null,
+  hooks: { onClosed?: (ticketId: string) => Promise<void> } = {}
+): Router {
   const router = Router();
 
   router.get('/', async (_req, res) => {
@@ -161,6 +164,10 @@ export function createTicketsRouter(getRepo: () => TicketRepository | null): Rou
 
     try {
       await repo.closeTicket(req.params.ticketId);
+      // Closing the ticket ends the diners' table session too
+      await hooks.onClosed?.(req.params.ticketId).catch((err) =>
+        console.warn('[SmartDine] Could not close the table session:', err instanceof Error ? err.message : err)
+      );
       res.json({ ok: true });
     } catch (err) {
       handleRouteError(res, err, 'Failed to close ticket');

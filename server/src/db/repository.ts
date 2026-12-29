@@ -70,12 +70,23 @@ function computeTicketStatus(items: TicketItem[], currentStatus: TicketStatus): 
 }
 
 export class MenuRepository {
+  private cachedMenu: MenuItem[] | null = null;
+  private cachedMenuAtMs = 0;
+  private static readonly MENU_CACHE_TTL_MS = 5_000;
+
   constructor(private readonly supabase: SupabaseClient) {}
 
   async listMenuItems(): Promise<MenuItem[]> {
+    if (
+      this.cachedMenu &&
+      Date.now() - this.cachedMenuAtMs < MenuRepository.MENU_CACHE_TTL_MS
+    ) {
+      return this.cachedMenu;
+    }
+
     const { data, error } = await this.supabase
       .from('menu_items')
-      .select('id, name, aliases, price, category, contains, valid_modifiers, available')
+      .select('*')
       .order('category', { ascending: true })
       .order('name', { ascending: true });
 
@@ -83,7 +94,10 @@ export class MenuRepository {
       throw new Error(`Failed to fetch menu_items from Supabase: ${error.message}`);
     }
 
-    return (data ?? []) as MenuItem[];
+    const items = (data ?? []) as MenuItem[];
+    this.cachedMenu = items;
+    this.cachedMenuAtMs = Date.now();
+    return items;
   }
 
   async countMenuItems(): Promise<number> {
@@ -104,14 +118,19 @@ export class MenuRepository {
       .from('menu_items')
       .update({ available })
       .eq('id', id)
-      .select('id, name, aliases, price, category, contains, valid_modifiers, available')
+      .select('*')
       .single();
 
     if (error || !data) {
       throw new HttpError(404, `Menu item "${id}" not found or could not be updated.`);
     }
 
-    return data as MenuItem;
+    const updated = data as MenuItem;
+    if (this.cachedMenu) {
+      this.cachedMenu = this.cachedMenu.map((item) => (item.id === updated.id ? updated : item));
+      this.cachedMenuAtMs = Date.now();
+    }
+    return updated;
   }
 }
 
@@ -159,23 +178,17 @@ export class TicketRepository {
   }
 
   async getTicketById(ticketId: string): Promise<TicketWithItems | null> {
-    const { data: ticketRow, error: ticketError } = await this.supabase
-      .from('tickets')
-      .select('*')
-      .eq('id', ticketId)
-      .maybeSingle();
+    // The ticket and its items in parallel: one round trip to Supabase instead of two
+    const [{ data: ticketRow, error: ticketError }, { data: itemRows, error: itemError }] = await Promise.all([
+      this.supabase.from('tickets').select('*').eq('id', ticketId).maybeSingle(),
+      this.supabase.from('ticket_items').select('*').eq('ticket_id', ticketId).order('id', { ascending: true }),
+    ]);
 
     if (ticketError) {
       throw new Error(`Failed to fetch ticket ${ticketId}: ${ticketError.message}`);
     }
 
     if (!ticketRow) return null;
-
-    const { data: itemRows, error: itemError } = await this.supabase
-      .from('ticket_items')
-      .select('*')
-      .eq('ticket_id', ticketId)
-      .order('id', { ascending: true });
 
     if (itemError) {
       throw new Error(`Failed to fetch items for ticket ${ticketId}: ${itemError.message}`);
@@ -350,6 +363,13 @@ export class TicketRepository {
     if (!existing) {
       throw new HttpError(404, `Ticket ${ticketId} not found.`);
     }
+    if (existing.status === 'closed') {
+      throw new HttpError(
+        409,
+        'This ticket has already been closed. Refresh to start a new order.',
+        'TICKET_CLOSED'
+      );
+    }
 
     const existingItemsMap = new Map<string, TicketItem>();
     for (const item of existing.items) {
@@ -520,6 +540,13 @@ export class TicketRepository {
     if (!existing) {
       throw new HttpError(404, `Ticket ${ticketId} not found.`);
     }
+    if (existing.status === 'closed') {
+      throw new HttpError(
+        409,
+        'This ticket has already been closed. Refresh to view current tickets.',
+        'TICKET_CLOSED'
+      );
+    }
 
     const targetItem = existing.items.find((i) => i.id === itemId);
     if (!targetItem) {
@@ -600,6 +627,13 @@ export class TicketRepository {
     const existing = await this.getTicketById(ticketId);
     if (!existing) {
       throw new HttpError(404, `Ticket ${ticketId} not found.`);
+    }
+    if (existing.status === 'closed') {
+      throw new HttpError(
+        409,
+        'This ticket has already been closed.',
+        'TICKET_CLOSED'
+      );
     }
 
     const cookable = existing.items.filter(

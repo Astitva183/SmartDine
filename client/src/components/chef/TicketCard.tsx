@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { AlertTriangle, Ban, Check, CheckCheck, Flame, Printer, ShieldAlert } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { SMARTDINE_CONFIG, isProtectedModifier, type MenuItem, type TicketItemStatus } from '@smartdine/shared';
@@ -99,9 +100,6 @@ export function TicketCard({
   onCloseTicket,
   onPrintTicket,
 }: TicketCardProps) {
-  const elapsedMs = nowMs - ticket.createdAtMs;
-  const urgency = getUrgency(elapsedMs);
-  const band = URGENCY_BAND[urgency];
   const visibleItems = ticket.items.filter((item) => !item.removalAcknowledged);
 
   const hasUnacknowledgedProtected = visibleItems.some(
@@ -112,13 +110,28 @@ export function TicketCard({
   );
   const allActiveItemsDone = cookable.length > 0 && cookable.every((item) => item.itemStatus === 'ready');
   const noActiveItemsLeft = ticket.items.length > 0 && cookable.length === 0;
+  const isFinished = allActiveItemsDone || noActiveItemsLeft;
+  // Freeze prep elapsed timer and stop escalating to amber/red once all cookable items are complete
+  const effectiveNowMs = isFinished ? Math.max(ticket.createdAtMs, ticket.updatedAtMs) : nowMs;
+  const elapsedMs = Math.max(0, effectiveNowMs - ticket.createdAtMs);
+  const urgency: Urgency = isFinished ? 'ok' : getUrgency(elapsedMs);
+  const band = URGENCY_BAND[urgency];
+  const bandStatusLabel = allActiveItemsDone
+    ? 'All ready'
+    : noActiveItemsLeft
+      ? 'No items left'
+      : band.label;
   const isEditedTicket =
     ticket.revision > 1 || ticket.hasUnacknowledgedChanges || visibleItems.some((i) => i.changeMarker !== 'none');
 
-  const createdTimeLabel = new Date(ticket.createdAtMs).toLocaleTimeString([], {
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  const createdTimeLabel = useMemo(
+    () =>
+      new Date(ticket.createdAtMs).toLocaleTimeString([], {
+        hour: 'numeric',
+        minute: '2-digit',
+      }),
+    [ticket.createdAtMs]
+  );
 
   return (
     <div className="relative px-3 pt-1.5">
@@ -152,7 +165,7 @@ export function TicketCard({
               >
                 {formatElapsed(elapsedMs)}
               </p>
-              <p className="mt-0.5 text-sm font-medium opacity-80">{band.label}</p>
+              <p className="mt-0.5 text-sm font-medium opacity-80">{bandStatusLabel}</p>
             </div>
           </div>
 

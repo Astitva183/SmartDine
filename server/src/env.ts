@@ -16,11 +16,26 @@ export interface ServerEnv {
   sttProvider: string;
   sttApiKey: string;
   sarvamSttModel: string;
+  /** Text-to-speech: Sarvam Bulbul speaks the assistant's replies (same Sarvam key as STT) */
+  ttsProvider: string;
+  sarvamTtsModel: string;
+  /** Optional fixed voice; empty picks a voice per language */
+  sarvamTtsSpeaker: string;
+  sarvamTtsPace: number;
+  /** Google Places API (New) for live Google Maps reviews; without both, sample reviews are shown and labelled */
+  googlePlacesApiKey: string;
+  googlePlaceId: string;
   llmProvider: string;
   llmModel: string;
   geminiApiKey: string;
   supabaseUrl: string;
   supabaseServiceRoleKey: string;
+  /** When set, staff routes (tables, service requests, insights, served) need it in x-staff-key */
+  staffApiKey: string;
+  /** When true, a diner must present the table's QR token to start a session */
+  requireTableToken: boolean;
+  /** Where the diner app is served, for the table QR links */
+  publicAppUrl: string;
 }
 
 export function loadEnv(): ServerEnv {
@@ -33,11 +48,20 @@ export function loadEnv(): ServerEnv {
     sttProvider: (process.env.STT_PROVIDER || 'sarvam').trim().toLowerCase(),
     sttApiKey: process.env.STT_API_KEY || '',
     sarvamSttModel: (process.env.SARVAM_STT_MODEL || 'saaras:v4').trim(),
+    ttsProvider: (process.env.TTS_PROVIDER || 'sarvam').trim().toLowerCase(),
+    sarvamTtsModel: (process.env.SARVAM_TTS_MODEL || 'bulbul:v3').trim(),
+    sarvamTtsSpeaker: (process.env.SARVAM_TTS_SPEAKER || '').trim().toLowerCase(),
+    sarvamTtsPace: Math.min(2, Math.max(0.5, Number(process.env.SARVAM_TTS_PACE) || 1)),
+    googlePlacesApiKey: (process.env.GOOGLE_PLACES_API_KEY || '').trim(),
+    googlePlaceId: (process.env.GOOGLE_PLACE_ID || '').trim(),
     llmProvider: (process.env.LLM_PROVIDER || 'gemini').trim().toLowerCase(),
     llmModel: (process.env.LLM_MODEL || 'gemini-3.5-flash-lite').trim(),
     geminiApiKey: (process.env.GEMINI_API_KEY || process.env.LLM_API_KEY || '').trim(),
     supabaseUrl: process.env.SUPABASE_URL || '',
     supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    staffApiKey: (process.env.STAFF_API_KEY || '').trim(),
+    requireTableToken: (process.env.REQUIRE_TABLE_TOKEN ?? 'false').trim().toLowerCase() === 'true',
+    publicAppUrl: (process.env.PUBLIC_APP_URL || 'http://localhost:5173').trim(),
   };
 }
 

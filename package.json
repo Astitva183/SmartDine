@@ -13,7 +13,7 @@
     "build": "npm --workspace=shared run build && npm --workspace=server run build && npm --workspace=client run build",
     "seed": "npm --workspace=server run seed",
     "typecheck": "npm --workspace=shared run typecheck && npm --workspace=server run typecheck && npm --workspace=client run typecheck",
-    "test": "node --import tsx --test tests/unit.test.ts tests/api_and_workflow.test.ts tests/components.test.tsx",
+    "test": "node --import tsx --test tests/unit.test.ts tests/api_and_workflow.test.ts tests/components.test.tsx tests/diner_flow.test.ts",
     "test:live": "node --import tsx --test tests/live_integration.test.ts",
     "test:accuracy": "node --import tsx tests/parse_accuracy.ts",
     "test:accuracy:demo": "node --import tsx tests/parse_accuracy.ts --demo"

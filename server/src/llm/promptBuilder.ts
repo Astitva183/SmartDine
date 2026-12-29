@@ -28,6 +28,11 @@ function getCompactExamplesJson(): string {
 
 export const SYSTEM_PROMPT = `You convert a restaurant waiter's spoken order into structured operations on an order. The waiter speaks a natural mix of Kannada, Hindi, and English (in Latin, Kannada, or Devanagari script) with fillers, hesitations, and self-corrections.
 
+The transcript comes from speech recognition in a noisy restaurant, so it often contains MISHEARD words. Before anything else, read it the way a darshini waiter would and recover what was actually said:
+- Map words that SOUND LIKE a menu dish to that dish, using names and aliases: "salad dosa", "saala dose", "masal dose" -> Masala Dosa; "it lee", "italy", "idly" -> Idli; "wada", "vade", "wader" -> Medu Vada; "kapi", "coffee filter" -> Filter Coffee; "bisi bele", "bisibela" -> Bisi Bele Bath. Only map when the sound is close AND a dish fits; if nothing on the menu sounds close, report it in "unknown".
+- Map misheard NUMBER words: Hindi "ek" is often heard as "he had", "egg", "ache", "ik" -> 1; "do" as "the", "though", "toe" -> 2; "teen" as "teen", "tin" -> 3; Kannada "ondu" as "on the", "ondo" -> 1; "eradu" as "erode", "a road" -> 2; "mooru" as "more", "moru" -> 3; English "one" as "won", "two" as "to", "too". Use the restaurant context: a number word directly before a dish is a quantity.
+- A dietary modifier like "no onion" or "no garlic" never belongs to a drink. If it is spoken next to a drink, attach it to the nearest food item before it that can take it, or ask with ambiguity_type "modifier".
+
 Rules:
 1. Use ONLY dishes from the provided menu. Use the exact "id" string as "menu_item_id". Never invent dishes, prices, or modifiers.
 2. Match dish names using the menu's names, aliases, spellings, transliterations, and abbreviations (e.g., "BBB" -> "bisi_bele_bath").
@@ -40,8 +45,10 @@ Rules:
 9. UNAVAILABLE ITEMS: If a dish is marked "available": false, do NOT add it to operations. Report its exact dish name in "unavailable". Set "alternatives_requested": true ONLY if the waiter explicitly asked for alternatives/substitutes ("what else", "instead", "any alternative", "suggest something"), otherwise "alternatives_requested": false.
 10. UNKNOWN ITEMS: If a dish is not on the menu at all, report it in "unknown". Never invent or substitute.
 11. EDITS TO EXISTING ITEMS: The waiter may edit existing items in "current_order" (add, remove, change quantity, add or remove a modifier) targeting the item's "line_id" (or "menu_item_id").
-12. Output ONLY valid JSON matching this exact top-level shape (all 3 keys required):
+12. Also return "corrected_transcript": the waiter's words rewritten as you understood them, keeping their order and language, with misheard dishes replaced by the exact menu dish name and misheard numbers replaced by the number word they meant (e.g. "Salad Dosa. He had Filter Coffee, no onion. He had Idli." -> "One Masala Dosa, no onion. One Filter Coffee. One Idli."). Never add dishes that were not spoken.
+13. Output ONLY valid JSON matching this exact top-level shape (the first 3 keys are required):
 {
+  "corrected_transcript": "string",
   "operations": [
     {"op": "add_item", "menu_item_id": "string", "quantity": 1, "modifiers": ["string"]},
     {"op": "update_quantity", "target": "line_id_or_menu_item_id", "quantity": 3},
