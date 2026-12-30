@@ -6,12 +6,13 @@ import type { ReviewsPayload } from '@smartdine/shared';
 import { DISH_PHOTO_CREDITS } from '../data/dishPhotos';
 import { SD_MOTION } from '../design-system/tokens';
 import { LiveOrder } from '../components/home/LiveOrder';
-import { LanguageTabs } from '../components/home/LanguageTabs';
+import { LanguageStory } from '../components/home/LanguageTabs';
 import { SteelPlate } from '../components/ui/SteelPlate';
 import { useIntroDone, usePointerSprings, type PointerSprings } from '../components/intro/introKit';
 import { ToneBackdrop, usePageTone } from '../components/home/PageTone';
 import { DishRibbon, ScrubText } from '../components/home/ScrollType';
 import { SafetyStory } from '../components/home/SafetyStory';
+import { VoiceMoves } from '../components/home/MarketMap';
 import { DealtReviews, LostTicket, OrderTrip, ScreensInStep } from '../components/home/SectionStories';
 import { fetchReviews } from '../lib/dinerApi';
 
@@ -147,14 +148,7 @@ function Hero() {
 /* ------------------------------- languages ------------------------------- */
 
 function Languages() {
-  return (
-    <Section tone="steel">
-      <ScrubText text="Six languages. The kitchen still reads English." className={TITLE} />
-      <div className="mt-16">
-        <LanguageTabs />
-      </div>
-    </Section>
-  );
+  return <LanguageStory title={<ScrubText text="Six languages. The kitchen still reads English." className={TITLE} />} />;
 }
 
 /* ---------------------------------- why ---------------------------------- */
@@ -165,6 +159,18 @@ function Why() {
       <ScrubText text="Details get lost between the table and the kitchen." className={TITLE} />
       <LostTicket />
       <p className="mt-14 text-sm text-page-muted">Vendor estimates from DineOpen and Petpooja, which we are checking with waiters.</p>
+    </Section>
+  );
+}
+
+/* --------------------------------- world --------------------------------- */
+
+function World() {
+  return (
+    <Section tone="board" id="world">
+      <ScrubText text="The world is moving to voice." className={TITLE} />
+      <p className={LEDE}>People already order by voice on phones, kiosks and apps. At the table, they still wait for a waiter.</p>
+      <VoiceMoves />
     </Section>
   );
 }
@@ -278,6 +284,7 @@ export function HomePage() {
       <Languages />
       <SafetyStory />
       <Why />
+      <World />
       <TryIt />
       <Reviews />
       <Built />
