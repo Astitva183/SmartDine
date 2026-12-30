@@ -542,10 +542,27 @@ export function createSessionsRouter(deps: DinerDeps): Router {
           session = { ...session, order_note: orderNote };
         }
         const menu = await loadDinerMenu(deps);
-        // Re-check the cart: a dish may have run out since it was added
-        validateCartLines(session.cart, menu);
-        const { ticket, added_to_existing } = await repo.placeOrder(session);
-        res.status(201).json({ order: toOrderView(ticket, byIdMap(menu), false), added_to_existing });
+        const byId = byIdMap(menu);
+        // If some items sold out after being added, report them and still place the available ones
+        const unavailableNames: string[] = [];
+        const availableCart = session.cart.filter((line) => {
+          const item = byId.get(line.menu_item_id);
+          if (item && !item.available) {
+            if (!unavailableNames.includes(item.name)) unavailableNames.push(item.name);
+            return false;
+          }
+          return true;
+        });
+        if (availableCart.length === 0 && unavailableNames.length > 0) {
+          throw new HttpError(409, `${unavailableNames.join(', ')} is not available right now.`, 'UNAVAILABLE');
+        }
+        validateCartLines(availableCart, menu);
+        const { ticket, added_to_existing } = await repo.placeOrder({ ...session, cart: availableCart });
+        res.status(201).json({
+          order: toOrderView(ticket, byId, false),
+          added_to_existing,
+          ...(unavailableNames.length ? { unavailable_items: unavailableNames } : {}),
+        });
       });
     } catch (err) {
       sendError(res, err, 'Failed to place order');

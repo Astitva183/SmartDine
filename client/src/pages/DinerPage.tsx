@@ -511,11 +511,19 @@ export function DinerPage() {
                 }
               : prev
           );
+          const skipped = placed.unavailable_items ?? [];
+          if (skipped.length > 0) {
+            void api.fetchDinerMenu().then(setMenu).catch(() => undefined);
+            const notice = `${skipped.join(', ')}: ${t.soldOut}. ${t.orderSent}`;
+            showToast(notice);
+            setMessages((m) => [...m, { id: mid(), role: 'assistant', text: notice }]);
+          } else {
+            showToast(t.orderSent);
+            setMessages((m) => [...m, { id: mid(), role: 'assistant', text: t.orderSent }]);
+          }
         })
       );
       setTab('order');
-      showToast(t.orderSent);
-      setMessages((m) => [...m, { id: mid(), role: 'assistant', text: t.orderSent }]);
     } catch (err) {
       showToast(errorText(err), 'bad');
     } finally {
@@ -761,6 +769,7 @@ export function DinerPage() {
             <OrderPanel
               onViewPhoto={setPhotoId}
               cart={cart}
+              menuById={menuById}
               order={order}
               orderNote={session.order_note}
               closed={closed}

@@ -715,6 +715,123 @@ test('Speak, check, then send: transcribe returns the words only, and the checke
   }
 });
 
+test('Unavailable items are called out while available items continue ordering across rules, Gemini, and checkout', async () => {
+  // 1. Rules assistant: bare multi-dish + multiple sold-out dishes still add available items
+  const { app } = server();
+  await call(app, 'PATCH', '/api/menu/plain_dosa/availability', { available: false });
+  const { body } = await call(app, 'POST', '/api/sessions', { table_number: 12, language: 'en' });
+  const sid = body.session.id;
+
+  const bareMixed = await call(app, 'POST', `/api/sessions/${sid}/assistant`, {
+    message: 'filter coffee and masala dosa',
+  });
+  assert.equal(bareMixed.status, 200);
+  assert.match(bareMixed.body.reply, /Filter Coffee: sold out/);
+  assert.match(bareMixed.body.reply, /1× Masala Dosa/);
+  assert.ok(bareMixed.body.cart.lines.some((l: { menu_item_id: string }) => l.menu_item_id === 'masala_dosa'));
+
+  const twoSoldOut = await call(app, 'POST', `/api/sessions/${sid}/assistant`, {
+    message: 'add plain dosa, filter coffee and 2 idli',
+  });
+  assert.equal(twoSoldOut.status, 200);
+  assert.match(twoSoldOut.body.reply, /Plain Dosa: sold out/);
+  assert.match(twoSoldOut.body.reply, /Filter Coffee: sold out/);
+  assert.ok(twoSoldOut.body.cart.lines.some((l: { menu_item_id: string; quantity: number }) => l.menu_item_id === 'idli' && l.quantity === 2));
+
+  // 2. Checkout: if an item in the cart becomes sold out before Place Order, skip it, report it, and place available items
+  await call(app, 'PATCH', '/api/menu/tea/availability', { available: true });
+  await call(app, 'PUT', `/api/sessions/${sid}/cart`, {
+    lines: [
+      { menu_item_id: 'tea', quantity: 1 },
+      { menu_item_id: 'masala_dosa', quantity: 1 },
+    ],
+  });
+  await call(app, 'PATCH', '/api/menu/tea/availability', { available: false });
+  const partialOrder = await call(app, 'POST', `/api/sessions/${sid}/order`);
+  assert.equal(partialOrder.status, 201);
+  assert.deepEqual(partialOrder.body.unavailable_items, ['Tea']);
+  assert.deepEqual(partialOrder.body.order.items.map((i: { menu_item_id: string }) => i.menu_item_id), ['masala_dosa']);
+
+  // If every item in cart is sold out, checkout rejects with 409
+  await call(app, 'PATCH', '/api/menu/idli/availability', { available: true });
+  await call(app, 'POST', `/api/sessions/${sid}/cart/items`, { menu_item_id: 'idli', quantity: 1 });
+  await call(app, 'PATCH', '/api/menu/idli/availability', { available: false });
+  const allOut = await call(app, 'POST', `/api/sessions/${sid}/order`);
+  assert.equal(allOut.status, 409);
+
+  // 3. Gemini path: confirm_order=true preserves sold-out notice AND confirm_order=false catches stripped sold-out ops
+  const realFetch = globalThis.fetch;
+  let mode: 'confirm' | 'stripped' = 'confirm';
+  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+    if (String(url).includes('generativelanguage')) {
+      const payload =
+        mode === 'confirm'
+          ? {
+              reply: 'Filter Coffee is unavailable. Added 2 Masala Dosa.',
+              intent: 'place_order',
+              recommendations: [],
+              dish_info_id: null,
+              mentioned: ['filter_coffee', 'masala_dosa'],
+              operations: [{ op: 'add_item', menu_item_id: 'masala_dosa', quantity: 2, modifiers: [] }],
+              preferences: {},
+              confirm_order: true,
+              staff_request: null,
+              suggestions: ['Place order'],
+            }
+          : {
+              reply: 'Added Filter Coffee and Rava Idli to your cart.',
+              intent: 'add_to_cart',
+              recommendations: [],
+              dish_info_id: null,
+              mentioned: ['filter_coffee', 'rava_idli'],
+              operations: [
+                { op: 'add_item', menu_item_id: 'filter_coffee', quantity: 1, modifiers: [] },
+                { op: 'add_item', menu_item_id: 'rava_idli', quantity: 1, modifiers: [] },
+              ],
+              preferences: {},
+              confirm_order: false,
+              staff_request: null,
+              suggestions: ['Place order'],
+            };
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(payload) }] } }] }), { status: 200 });
+    }
+    return realFetch(url, init);
+  }) as typeof fetch;
+
+  try {
+    const gemSrv = server(env({ demoMode: false, geminiApiKey: 'test-key' }));
+    // Advance memorySupabase UUID counter past IDs used by earlier tests in the rate-limit map
+    for (const t of [1, 3, 4, 5, 6, 7]) {
+      await call(gemSrv.app, 'POST', '/api/sessions', { table_number: t, language: 'en' });
+    }
+    const sess = await call(gemSrv.app, 'POST', '/api/sessions', { table_number: 2, language: 'en' });
+    const gsid = sess.body.session.id;
+
+    mode = 'confirm';
+    const rConfirm = await call(gemSrv.app, 'POST', `/api/sessions/${gsid}/assistant`, {
+      message: 'Two masala dosa and one filter coffee, place the order',
+    });
+    assert.equal(rConfirm.status, 200);
+    assert.equal(rConfirm.body.confirm_order, true);
+    assert.match(rConfirm.body.reply, /Filter Coffee: sold out/);
+    assert.match(rConfirm.body.reply, /2× Masala Dosa/);
+    assert.equal(rConfirm.body.cart.item_count, 2);
+
+    mode = 'stripped';
+    const rStripped = await call(gemSrv.app, 'POST', `/api/sessions/${gsid}/assistant`, {
+      message: 'One filter coffee and one rava idli',
+    });
+    assert.equal(rStripped.status, 200);
+    assert.match(rStripped.body.reply, /Filter Coffee: sold out/);
+    assert.match(rStripped.body.reply, /1× Rava Idli/);
+    assert.ok(rStripped.body.recommendations.length > 0, 'safe alternatives surfaced');
+    assert.ok(rStripped.body.cart.lines.some((l: { menu_item_id: string }) => l.menu_item_id === 'rava_idli'));
+    assert.ok(!rStripped.body.cart.lines.some((l: { menu_item_id: string }) => l.menu_item_id === 'filter_coffee'));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 test('DeepSeek assistant turn runs through diner session and reports provider=deepseek', async () => {
   const realFetch = globalThis.fetch;
   let capturedUrl = '';

@@ -173,7 +173,7 @@ async function geminiTurn(ctx: AssistantContext, message: string): Promise<Assis
   });
   const ops = applyAssistantOperations(out.operations, ctx.menu, ctx.session.cart, prefs, message);
   const dishInfo = out.dish_info_id && byId.has(out.dish_info_id) ? out.dish_info_id : null;
-  const recommendations = sanitiseRecommendations(out.recommendations, ctx.menu, prefs);
+  let recommendations = sanitiseRecommendations(out.recommendations, ctx.menu, prefs);
   // A dish the table cannot eat may have been named in the words or chips, in any script:
   // the model's own recommendations and its "mentioned" list say which dishes those were
   const inCart = new Set(ops.cart.map((l) => l.menu_item_id));
@@ -186,6 +186,22 @@ async function geminiTurn(ctx: AssistantContext, message: string): Promise<Assis
   const reply = unsafeNamed ? safeLine : guardReply(out.reply.trim(), ctx, prefs, recommendations, dishInfo);
   const suggestions = unsafeNamed ? DEFAULT_SUGGESTIONS[lang] : out.suggestions.filter((s) => s.trim()).slice(0, 4);
 
+  // Collect unavailable dishes either stripped from operations OR requested in the diner's message
+  const unavailableEntries = [...ops.unavailable];
+  const seenUnavailable = new Set(unavailableEntries.map((u) => u.requested.toLowerCase()));
+  const orderingTurn = out.confirm_order || out.intent === 'add_to_cart' || out.intent === 'modify_cart' || out.intent === 'place_order' || ops.applied.length > 0;
+  if (orderingTurn) {
+    for (const d of findDishes(message, ctx.menu)) {
+      if (!d.available && !seenUnavailable.has(d.name.toLowerCase())) {
+        seenUnavailable.add(d.name.toLowerCase());
+        unavailableEntries.push({
+          requested: d.name,
+          alternatives: safeAlternativesFor([d.name], ctx.menu, prefs).map((m) => m.name),
+        });
+      }
+    }
+  }
+
   // Staff are called for an allergy check only when the diner asks for one or calls it severe
   const staff =
     out.staff_request?.kind === 'allergy_check' && !ALLERGY_CHECK_ASKED.test(message) ? null : out.staff_request;
@@ -194,8 +210,14 @@ async function geminiTurn(ctx: AssistantContext, message: string): Promise<Assis
   const confirm = out.confirm_order && ops.cart.length > 0 && !ops.question;
   const summary = summariseCart(ops.cart, byId);
   let finalReply = reply;
+
   if (confirm) {
     const parts: string[] = [];
+    if (unavailableEntries.length > 0) {
+      const soldOut = formatSoldOutNotice(unavailableEntries, ctx.menu, prefs, lang);
+      parts.push(soldOut.text);
+      if (recommendations.length === 0) recommendations = soldOut.recs;
+    }
     const added = ops.applied.filter((o): o is Extract<ParseOperation, { op: 'add_item' }> => o.op === 'add_item');
     if (added.length > 0) {
       parts.push(
@@ -206,12 +228,24 @@ async function geminiTurn(ctx: AssistantContext, message: string): Promise<Assis
         })
       );
     }
-    if (ops.unavailable.length > 0) {
-      const u = ops.unavailable[0];
-      parts.push(`${u.requested}: ${say(lang, 'soldOut')}${u.alternatives.length ? ` (${u.alternatives.join(', ')})` : ''}`);
-    }
     parts.push(say(lang, 'confirm', { count: summary.item_count, total: summary.subtotal }));
     finalReply = parts.join(' ');
+  } else if (ops.unavailable.length > 0) {
+    // Model tried to add an unavailable dish; ensure the reply honestly reports it while keeping available additions
+    const soldOut = formatSoldOutNotice(ops.unavailable, ctx.menu, prefs, lang);
+    const added = ops.applied.filter((o): o is Extract<ParseOperation, { op: 'add_item' }> => o.op === 'add_item');
+    const parts: string[] = [soldOut.text];
+    if (added.length > 0) {
+      parts.push(
+        say(lang, 'added', {
+          items: added
+            .map((a) => `${a.quantity}× ${byId.get(a.menu_item_id)?.name ?? a.menu_item_id}${a.modifiers.length ? ` (${a.modifiers.join(', ')})` : ''}`)
+            .join(', '),
+        })
+      );
+    }
+    finalReply = parts.join(' ');
+    if (recommendations.length === 0) recommendations = soldOut.recs;
   }
 
   return {
@@ -230,8 +264,8 @@ async function geminiTurn(ctx: AssistantContext, message: string): Promise<Assis
   };
 }
 
-/** Finds a dish named in the message, longest name or alias first (primary name wins ties). */
-function findDish(message: string, menu: DinerMenuItem[]) {
+/** Finds all distinct dishes named in a message, longest name or alias first. */
+function findDishes(message: string, menu: DinerMenuItem[]): DinerMenuItem[] {
   const q = ` ${message.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, ' ')} `;
   const names = menu
     .flatMap((m) => [
@@ -240,22 +274,101 @@ function findDish(message: string, menu: DinerMenuItem[]) {
     ])
     .filter((x) => x.n.length >= 3)
     .sort((a, b) => b.n.length - a.n.length || Number(b.primary) - Number(a.primary));
-  return names.find((x) => q.includes(` ${x.n} `))?.m ?? null;
+
+  const seen = new Set<string>();
+  const matched: DinerMenuItem[] = [];
+  let remaining = q;
+  for (const entry of names) {
+    if (seen.has(entry.m.id)) continue;
+    if (remaining.includes(` ${entry.n} `)) {
+      seen.add(entry.m.id);
+      matched.push(entry.m);
+      remaining = remaining.replaceAll(` ${entry.n} `, ' ');
+    }
+  }
+  return matched;
+}
+
+function findDish(message: string, menu: DinerMenuItem[]) {
+  return findDishes(message, menu)[0] ?? null;
+}
+
+function safeAlternativesFor(
+  unavailableNames: string[],
+  menu: DinerMenuItem[],
+  prefs: DinerPreferences
+): DinerMenuItem[] {
+  const byLower = new Map(menu.map((m) => [m.name.toLowerCase(), m]));
+  const categories = new Set(
+    unavailableNames
+      .map((n) => byLower.get(n.toLowerCase())?.category)
+      .filter((c): c is string => Boolean(c))
+  );
+  const candidates = menu.filter(
+    (m) => m.available && (categories.size === 0 || categories.has(m.category)) && fitsPreferences(m, prefs)
+  );
+  return (candidates.length ? candidates : menu.filter((m) => fitsPreferences(m, prefs))).slice(0, 3);
+}
+
+function formatSoldOutNotice(
+  unavailable: Array<{ requested: string; alternatives: string[] }>,
+  menu: DinerMenuItem[],
+  prefs: DinerPreferences,
+  lang: DinerLanguage
+): { text: string; recs: DishRecommendation[] } {
+  const safeAlts = safeAlternativesFor(
+    unavailable.map((u) => u.requested),
+    menu,
+    prefs
+  );
+  const altNames = safeAlts.map((m) => m.name);
+  const lines = unavailable.map(
+    (u) =>
+      `${u.requested}: ${say(lang, 'soldOut')}${altNames.length ? ` (${altNames.join(', ')})` : ''}`
+  );
+  const recs: DishRecommendation[] = safeAlts.map((m) => ({
+    menu_item_id: m.id,
+    name: m.name,
+    price: m.price,
+    reason: `₹${m.price}`,
+  }));
+  return { text: lines.join(' '), recs };
 }
 
 const QUANTITY_WORD = /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|ek|do|teen|chaar|char|paanch|chhe|saat|aath|nau|das|ondu|eradu|mooru|naalku|aidu|aaru|elu|entu|ombattu|hatthu)\b/i;
+const VAGUE_QTY_WORD = /\b(some|few|couple|several|two or three|ek do|do teen|one or two|2-3|1-2|thoda|swalpa)\b/i;
 const CONFIRM_ORDER_RE = /(?:place (?:the |my )?order|order (?:it|now)|checkout|check out|confirm|that'?s all|thats all|that'?s it|thats it|bas itna|\baur bas\b|send (?:it|the order))|(?:^|[\s,])bas[.!?]*$/i;
+
+/** Diners rarely say "one" for every dish: default bare dish clauses to quantity 1 while preserving vague/modifier/edit clauses. */
+function defaultMissingClauseQuantities(message: string, menu: DinerMenuItem[]): string {
+  const withA = message.replace(/\b(a|an)\b/gi, '1');
+  if (/remove|cancel|delete|change|make|update|set/i.test(withA)) return withA;
+  return withA
+    .split(/\s*(,|\band\b|\baur\b)\s*/i)
+    .map((part) => {
+      if (!part || /^(,|\band\b|\baur\b)$/i.test(part)) return part;
+      const hasDish = findDishes(part, menu).length > 0;
+      if (!hasDish || QUANTITY_WORD.test(part) || VAGUE_QTY_WORD.test(part)) return part;
+      return `1 ${part}`;
+    })
+    .join(' ')
+    .replace(/\s+,/g, ',')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
 
 /** The prototype's rule-based assistant, upgraded: used when Gemini is off or fails. */
 export function rulesTurn(ctx: AssistantContext, message: string): AssistantTurn {
   const lang: DinerLanguage = ctx.session.language;
   const q = message.toLowerCase();
   const query = readQuery(message);
-  const dish = findDish(message, ctx.menu);
+  const dishes = findDishes(message, ctx.menu);
+  const dish = dishes[0] ?? null;
   const wantsChange = /\b(add|want|give|get|order|i'?ll have|i will have|bring|remove|cancel|delete|no more|instead|please|chahiye|beku|kodi)\b/.test(q) || QUANTITY_WORD.test(q) || /^(a|an)\b/.test(q);
+  const multiDishOrder = dishes.length >= 2 && !query.asksForIdeas && !/\?$/.test(q);
   const explicitPref = /\b(allergic|allergy|avoid|jain|vegan|vegetarian|veg only|non[- ]?veg|don'?t eat|do not eat)\b/.test(q);
   // Only save "no <x>" as a permanent table preference when it isn't just a modifier on a dish order
-  const queryPrefs = preferencesFromQuery(dish && wantsChange && !explicitPref ? { ...query, avoid: [] } : query);
+  const queryPrefs = preferencesFromQuery(dish && (wantsChange || multiDishOrder) && !explicitPref ? { ...query, avoid: [] } : query);
   const prefs = mergePreferences(ctx.session.preferences, queryPrefs);
   const base: AssistantTurn = {
     reply: '',
@@ -309,13 +422,22 @@ export function rulesTurn(ctx: AssistantContext, message: string): AssistantTurn
   }
 
   const wantsConfirm = CONFIRM_ORDER_RE.test(q);
-  if (dish && wantsChange) {
-    // Diners rarely say "one": read "a masala dosa" or "masala dosa please" as one
-    const withA = message.replace(/\b(a|an)\b/gi, '1');
-    const text = QUANTITY_WORD.test(withA) || /remove|cancel|delete/.test(q) ? withA : `1 ${message}`;
+  if (dish && (wantsChange || multiDishOrder)) {
+    const text = defaultMissingClauseQuantities(message, ctx.menu);
     const parsed = runServerDemoParse(text, ctx.menu, cartAsOrderLines(ctx.session.cart));
     const ops = applyAssistantOperations(parsed.operations, ctx.menu, ctx.session.cart, prefs, message, parsed.unavailable);
-    if (ops.question) return { ...base, intent: 'add_to_cart', question: ops.question, reply: ops.question.text };
+    if (ops.question) {
+      const soldOut = ops.unavailable.length ? formatSoldOutNotice(ops.unavailable, ctx.menu, prefs, lang) : null;
+      return {
+        ...base,
+        intent: 'add_to_cart',
+        applied_operations: ops.applied,
+        cart: ops.cart,
+        recommendations: soldOut?.recs ?? [],
+        question: ops.question,
+        reply: soldOut ? `${soldOut.text} ${ops.question.text}` : ops.question.text,
+      };
+    }
     if (ops.applied.length || ops.unavailable.length) {
       const added = ops.applied.filter((o): o is Extract<ParseOperation, { op: 'add_item' }> => o.op === 'add_item');
       const replyParts: string[] = [];
@@ -329,10 +451,9 @@ export function rulesTurn(ctx: AssistantContext, message: string): AssistantTurn
         );
       }
       if (ops.unavailable.length) {
-        const u = ops.unavailable[0];
-        const safeAlts = ctx.menu.filter((m) => u.alternatives.includes(m.name) && fitsPreferences(m, prefs)).slice(0, 3);
-        recs = safeAlts.map((m) => ({ menu_item_id: m.id, name: m.name, price: m.price, reason: `₹${m.price}` }));
-        replyParts.push(`${u.requested}: ${say(lang, 'soldOut')}${safeAlts.length ? ` (${safeAlts.map((m) => m.name).join(', ')})` : ''}`);
+        const soldOut = formatSoldOutNotice(ops.unavailable, ctx.menu, prefs, lang);
+        recs = soldOut.recs;
+        replyParts.push(soldOut.text);
       }
 
       const confirm = wantsConfirm && ops.cart.length > 0;
