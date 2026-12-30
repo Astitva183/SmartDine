@@ -342,7 +342,8 @@ const CONFIRM_ORDER_RE = /(?:place (?:the |my )?order|order (?:it|now)|checkout|
 /** Diners rarely say "one" for every dish: default bare dish clauses to quantity 1 while preserving vague/modifier/edit clauses. */
 function defaultMissingClauseQuantities(message: string, menu: DinerMenuItem[]): string {
   const withA = message.replace(/\b(a|an)\b/gi, '1');
-  if (/remove|cancel|delete|change|make|update|set/i.test(withA)) return withA;
+  // "set" is an edit word ("set tea to 2") but also starts a dish name: Set Dosa
+  if (/remove|cancel|delete|change|make|update|\bset\b(?!\s+dos)/i.test(withA)) return withA;
   return withA
     .split(/\s*(,|\band\b|\baur\b)\s*/i)
     .map((part) => {

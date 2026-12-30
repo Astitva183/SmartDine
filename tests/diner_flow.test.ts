@@ -892,3 +892,15 @@ test('DeepSeek assistant turn runs through diner session and reports provider=de
     globalThis.fetch = realFetch;
   }
 });
+
+test('"Set Dosa" is a dish, not the edit word "set": one is added without asking how many', async () => {
+  const { app } = server();
+  for (const [i, message] of ['add set dosa', 'set dosa please', 'add set dosa and masala dosa'].entries()) {
+    const { body } = await call(app, 'POST', '/api/sessions', { table_number: 10 + i, language: 'en' });
+    const r = await call(app, 'POST', `/api/sessions/${body.session.id}/assistant`, { message });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.question, null, message);
+    const line = r.body.cart.lines.find((l: { menu_item_id: string }) => l.menu_item_id === 'set_dosa');
+    assert.equal(line?.quantity, 1, message);
+  }
+});
