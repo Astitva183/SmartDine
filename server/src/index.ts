@@ -13,7 +13,7 @@ import {
   validateSttEnv,
 } from './env.js';
 import { createSupabaseAdminClient } from './db/supabase.js';
-import { seedMenuItems, syncMenuDetails } from './db/seed.js';
+import { seedDiningTables, seedMenuItems, syncMenuDetails } from './db/seed.js';
 import { MenuRepository, TicketRepository } from './db/repository.js';
 import { DinerRepository } from './db/dinerRepository.js';
 import { createMenuRouter } from './routes/menu.js';
@@ -169,6 +169,9 @@ function start() {
         if (dinerTablesReady) {
           const { error } = await supabase.from('table_sessions').select('id').limit(1);
           dinerTablesReady = !error;
+        }
+        if (dinerTablesReady) {
+          await seedDiningTables(supabase);
         }
         if (!dinerTablesReady) {
           console.warn(
