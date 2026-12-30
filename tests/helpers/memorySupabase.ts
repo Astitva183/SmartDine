@@ -35,7 +35,8 @@ function uniqueViolation(table: string, all: Row[], row: Row, self?: Row): boole
 export function createMemorySupabase(seed: Record<string, Row[]>) {
   let n = 1;
   const uuid = () => `00000000-0000-4000-a000-${String(n++).padStart(12, '0')}`;
-  let clock = Date.parse('2026-12-13T09:00:00Z');
+  // An hour ago, so rows always fall inside reports such as "the last 7 days"
+  let clock = Date.now() - 3_600_000;
   const now = () => new Date((clock += 1000)).toISOString();
   const tables: Record<string, Row[]> = {
     tickets: [],
