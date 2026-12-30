@@ -20,16 +20,16 @@ const DIET_TAGS: Record<Diet, string[]> = { veg: [], vegan: ['dairy', 'egg'], ja
 const MOOD_DISH: Record<Mood, string> = { snack: 'idli_vada', meal: 'bisi_bele_bath', sweet: 'kesari_bath', drink: 'filter_coffee', surprise: 'masala_dosa' };
 
 export interface QuizResult {
-  /** null clears a limit the table had; a question not answered leaves it as it was */
+  /** null clears a limit: a question not answered means no limit, open to everything */
   preferences: Omit<DinerPreferences, 'max_spice' | 'budget'> & { max_spice?: SpiceLevel | null; budget?: number | null };
   /** What to ask the assistant once the answers are saved, in the table's language */
   message: string;
 }
 
 /**
- * A few one-tap questions before the first suggestion. Each answer moves on. Skip leaves
- * one question as it was and moves on; the cross closes them all. Back, or a tap on the
- * progress bar, returns to an earlier question with its answer still marked.
+ * A few one-tap questions before the first suggestion. Nothing starts selected. Each answer
+ * moves on. Skip leaves a question open to everything and moves on; the cross closes them
+ * all. Back, or a tap on the progress bar, returns to an earlier question with its answer marked.
  */
 export function QuickQuiz({ menuById, preferences, busy, onDone, onSkip }: {
   menuById: Map<string, DinerMenuItem>;
@@ -46,7 +46,8 @@ export function QuickQuiz({ menuById, preferences, busy, onDone, onSkip }: {
   const [diet, setDiet] = useState<Diet | null>(null);
   const [spice, setSpice] = useState<SpiceLevel | null>(null);
   const [budget, setBudget] = useState<Budget | undefined>(undefined);
-  const [avoid, setAvoid] = useState<Set<string>>(() => new Set((preferences.avoid ?? []).filter((a) => ALLERGY_TAGS.includes(a))));
+  // Nothing starts ticked: the diner chooses every answer
+  const [avoid, setAvoid] = useState<Set<string>>(() => new Set());
   const [skipped, setSkipped] = useState<Set<Step>>(() => new Set());
   const [idx, setIdx] = useState(0);
   const [furthest, setFurthest] = useState(0);
@@ -85,35 +86,34 @@ export function QuickQuiz({ menuById, preferences, busy, onDone, onSkip }: {
     goTo(open === -1 ? list.length - 1 : open);
   };
 
+  /**
+   * Nothing chosen means open to everything: a question skipped or left unanswered sets no
+   * limit (any diet, any spice, any budget). Allergies are the one exception: any the table
+   * already saved elsewhere (the allergy sheet, the menu filter) are kept, never dropped by a skip.
+   */
   const finish = ({ none = false, skipAllergy = false } = {}) => {
     const dietTags = diet ? DIET_TAGS[diet] : [];
-    const current = preferences.avoid ?? [];
-    let avoidOut: string[] | undefined;
-    if (skipAllergy) {
-      // Allergies not answered: keep what the table had, plus what the diet leaves out
-      avoidOut = dietTags.length ? [...new Set([...current, ...dietTags])] : undefined;
-    } else {
-      const picked = none ? [] : [...avoid];
-      const kept = current.filter((a) => !ALLERGY_TAGS.includes(a));
-      avoidOut = [...new Set([...picked, ...dietTags, ...kept])];
-    }
+    const saved = preferences.avoid ?? [];
+    const picked = none || skipAllergy ? [] : [...avoid];
+    const avoidOut = [...new Set([...picked, ...dietTags, ...saved])];
     const ask = { snack: t.msgSnack, meal: t.msgMeal, sweet: t.msgSweet, drink: t.msgDrink, surprise: t.msgSurprise }[mood ?? 'surprise'];
     const who = party === null ? '' : party === 1 ? t.partyMsg1 : fill(t.partyMsgN, { n: party === 5 ? '5+' : party });
-    // Only say "no allergies" when the diner said so; a skipped question claims nothing
-    const noneSaid = !skipAllergy && (none || avoid.size === 0) && dietTags.length === 0;
+    // Only say "no allergies" when the diner tapped that; nothing ticked claims nothing
+    const noneSaid = none && saved.length === 0 && dietTags.length === 0;
     onDone({
       preferences: {
-        veg_only: diet ? diet !== 'any' : Boolean(preferences.veg_only),
-        ...(avoidOut ? { avoid: avoidOut } : {}),
-        // "The spicier the better" clears any limit
-        ...(spice !== null ? { max_spice: spice === 2 ? null : spice } : {}),
-        ...(budget !== undefined ? { budget } : {}),
+        veg_only: diet !== null && diet !== 'any',
+        avoid: avoidOut,
+        // Unanswered, or "the spicier the better": no spice limit
+        max_spice: spice === null || spice === 2 ? null : spice,
+        // Unanswered, or "no limit": no budget
+        budget: budget ?? null,
       },
       message: [who, noneSaid ? t.noAllergiesMsg : '', ask].filter(Boolean).join(' '),
     });
   };
 
-  /** Skip leaves this question as it was, and moves on */
+  /** Skip leaves this question open (no limit), and moves on */
   const skipOne = () => {
     if (step === 'allergy') {
       finish({ skipAllergy: true });
