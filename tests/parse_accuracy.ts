@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { MenuItem, OrderLineInput, ParseApiResponse } from '../shared/src/index.ts';
-import { hasGeminiConfig, loadEnv } from '../server/src/env.ts';
+import { hasLlmConfig, loadEnv, resolveDeepSeekModel } from '../server/src/env.ts';
 import { parseOrderTranscript } from '../server/src/llm/parseService.ts';
 
 interface ExpectedItemSpec {
@@ -159,7 +159,7 @@ async function runWithRateLimitRetry(
 
 async function main() {
   const env = loadEnv();
-  const forceDemo = process.argv.includes('--demo') || env.demoMode || !hasGeminiConfig(env);
+  const forceDemo = process.argv.includes('--demo') || env.demoMode || !hasLlmConfig(env);
   const baseMenu = JSON.parse(
     fs.readFileSync(path.resolve('data/seed_menu.json'), 'utf-8')
   ) as MenuItem[];
@@ -167,9 +167,10 @@ async function main() {
     fs.readFileSync(path.resolve('tests/parse_test_cases.json'), 'utf-8')
   ) as ParseTestCase[];
 
+  const activeModel = env.llmProvider === 'deepseek' ? resolveDeepSeekModel(env) : env.llmModel;
   console.log(
     `\nSmartDine Voice — Milestone 10 Parser Accuracy Benchmark (${cases.length} cases, provider=${
-      forceDemo ? 'demo' : env.llmModel
+      forceDemo ? 'demo' : `${env.llmProvider}:${activeModel}`
     })\n`
   );
 

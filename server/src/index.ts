@@ -2,10 +2,13 @@ import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { SMARTDINE_CONFIG } from '@smartdine/shared';
 import {
+  hasDeepSeekConfig,
   hasGeminiConfig,
+  hasLlmConfig,
   hasSarvamSttConfig,
   hasSupabaseServerConfig,
   loadEnv,
+  resolveDeepSeekModel,
   validateLlmEnv,
   validateSttEnv,
 } from './env.js';
@@ -41,6 +44,16 @@ const ticketRepo = supabase ? new TicketRepository(supabase) : null;
 const dinerRepo = supabase && ticketRepo ? new DinerRepository(supabase, ticketRepo) : null;
 let dinerTablesReady: boolean | null = null;
 
+function llmHealthFields() {
+  return {
+    geminiConfigured: hasGeminiConfig(env),
+    deepseekConfigured: hasDeepSeekConfig(env),
+    llmConfigured: hasLlmConfig(env),
+    llmProvider: env.llmProvider,
+    llmModel: env.llmProvider === 'deepseek' ? resolveDeepSeekModel(env) : env.llmModel,
+  };
+}
+
 app.get('/api/health', async (_req, res) => {
   if (!menuRepo) {
     res.status(503).json({
@@ -49,7 +62,7 @@ app.get('/api/health', async (_req, res) => {
       demoMode: env.demoMode,
       sttProvider: env.sttProvider,
       sarvamConfigured: hasSarvamSttConfig(env),
-      geminiConfigured: hasGeminiConfig(env),
+      ...llmHealthFields(),
       supabaseConnected: false,
       menuCount: 0,
       error: 'Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY in .env',
@@ -69,10 +82,10 @@ app.get('/api/health', async (_req, res) => {
       demoMode: env.demoMode,
       sttProvider: env.sttProvider,
       sarvamConfigured: hasSarvamSttConfig(env),
-      geminiConfigured: hasGeminiConfig(env),
+      ...llmHealthFields(),
       supabaseConnected: true,
       menuCount,
-      // Voice: Sarvam hears (STT) and speaks (TTS); Gemini understands
+      // Voice: Sarvam hears (STT) and speaks (TTS); Gemini or DeepSeek understands
       ttsProvider: env.ttsProvider,
       sarvamTtsConfigured: hasSarvamTtsConfig(env),
       sarvamTtsModel: env.sarvamTtsModel,
@@ -86,7 +99,7 @@ app.get('/api/health', async (_req, res) => {
       demoMode: env.demoMode,
       sttProvider: env.sttProvider,
       sarvamConfigured: hasSarvamSttConfig(env),
-      geminiConfigured: hasGeminiConfig(env),
+      ...llmHealthFields(),
       supabaseConnected: false,
       menuCount: 0,
       error: err instanceof Error ? err.message : 'Supabase connection error',
@@ -141,9 +154,10 @@ function start() {
   }
 
   app.listen(env.port, () => {
+    const activeModel = env.llmProvider === 'deepseek' ? resolveDeepSeekModel(env) : env.llmModel;
     console.log(
       `[SmartDine Server] Listening on http://localhost:${env.port} ` +
-        `(DEMO_MODE=${env.demoMode}, stt=${env.sttProvider})`
+        `(DEMO_MODE=${env.demoMode}, stt=${env.sttProvider}, llm=${env.llmProvider}:${activeModel})`
     );
   });
 

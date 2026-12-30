@@ -179,7 +179,7 @@ export interface ParseRequestPayload {
 
 export interface ParseApiResponse extends ParseResponse {
   processed_ms: number;
-  provider: 'gemini' | 'demo';
+  provider: 'gemini' | 'deepseek' | 'demo';
   model: string;
 }
 

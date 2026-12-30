@@ -714,3 +714,64 @@ test('Speak, check, then send: transcribe returns the words only, and the checke
     globalThis.fetch = realFetch;
   }
 });
+
+test('DeepSeek assistant turn runs through diner session and reports provider=deepseek', async () => {
+  const realFetch = globalThis.fetch;
+  let capturedUrl = '';
+  let capturedModel = '';
+  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+    if (String(url).includes('api.deepseek.com')) {
+      capturedUrl = String(url);
+      capturedModel = (JSON.parse(String(init?.body ?? '{}')) as { model?: string }).model ?? '';
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  reply: 'Filter Coffee is sold out right now, but I added 2 Masala Dosa to your cart.',
+                  intent: 'add_to_cart',
+                  recommendations: [{ menu_item_id: 'tea', reason: 'Freshly brewed' }],
+                  dish_info_id: null,
+                  mentioned: ['filter_coffee', 'masala_dosa', 'tea'],
+                  operations: [{ op: 'add_item', menu_item_id: 'masala_dosa', quantity: 2, modifiers: [] }],
+                  preferences: {},
+                  confirm_order: false,
+                  staff_request: null,
+                  suggestions: ['Place order'],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+    return realFetch(url, init);
+  }) as typeof fetch;
+
+  try {
+    const dsSrv = server(
+      env({
+        demoMode: false,
+        llmProvider: 'deepseek',
+        llmModel: 'deepseek-chat',
+        deepseekApiKey: 'sk-test-ds',
+      })
+    );
+    for (const t of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      await call(dsSrv.app, 'POST', '/api/sessions', { table_number: t, language: 'en' });
+    }
+    const sess = await call(dsSrv.app, 'POST', '/api/sessions', { table_number: 9, language: 'en' });
+    const r = await call(dsSrv.app, 'POST', `/api/sessions/${sess.body.session.id}/assistant`, {
+      message: 'One filter coffee and two masala dosa',
+    });
+    assert.equal(r.status, 200);
+    assert.equal(capturedUrl, 'https://api.deepseek.com/chat/completions');
+    assert.equal(capturedModel, 'deepseek-chat');
+    assert.equal(r.body.provider, 'deepseek');
+    assert.equal(r.body.cart.item_count, 2);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

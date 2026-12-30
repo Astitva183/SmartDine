@@ -28,6 +28,7 @@ export interface ServerEnv {
   llmProvider: string;
   llmModel: string;
   geminiApiKey: string;
+  deepseekApiKey?: string;
   supabaseUrl: string;
   supabaseServiceRoleKey: string;
   /** When set, staff routes (tables, service requests, insights, served) need it in x-staff-key */
@@ -55,8 +56,13 @@ export function loadEnv(): ServerEnv {
     googlePlacesApiKey: (process.env.GOOGLE_PLACES_API_KEY || '').trim(),
     googlePlaceId: (process.env.GOOGLE_PLACE_ID || '').trim(),
     llmProvider: (process.env.LLM_PROVIDER || 'gemini').trim().toLowerCase(),
-    llmModel: (process.env.LLM_MODEL || 'gemini-3.5-flash-lite').trim(),
+    llmModel:
+      (process.env.LLM_MODEL || '').trim() ||
+      ((process.env.LLM_PROVIDER || 'gemini').trim().toLowerCase() === 'deepseek'
+        ? 'deepseek-chat'
+        : 'gemini-3.5-flash-lite'),
     geminiApiKey: (process.env.GEMINI_API_KEY || process.env.LLM_API_KEY || '').trim(),
+    deepseekApiKey: (process.env.DEEPSEEK_API_KEY || process.env.LLM_API_KEY || '').trim(),
     supabaseUrl: process.env.SUPABASE_URL || '',
     supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
     staffApiKey: (process.env.STAFF_API_KEY || '').trim(),
@@ -77,6 +83,20 @@ export function hasGeminiConfig(env: ServerEnv): boolean {
   return env.llmProvider === 'gemini' && Boolean(env.geminiApiKey.trim() && env.llmModel.trim());
 }
 
+export function hasDeepSeekConfig(env: ServerEnv): boolean {
+  const key = (env.deepseekApiKey ?? env.geminiApiKey).trim();
+  return env.llmProvider === 'deepseek' && Boolean(key);
+}
+
+export function hasLlmConfig(env: ServerEnv): boolean {
+  return hasGeminiConfig(env) || hasDeepSeekConfig(env);
+}
+
+export function resolveDeepSeekModel(env: ServerEnv): string {
+  const model = env.llmModel.trim();
+  return model && model.startsWith('deepseek') ? model : 'deepseek-chat';
+}
+
 export function validateSttEnv(env: ServerEnv): string | null {
   if (env.sttProvider === 'sarvam') {
     if (!env.sttApiKey.trim()) {
@@ -92,6 +112,9 @@ export function validateSttEnv(env: ServerEnv): string | null {
 export function validateLlmEnv(env: ServerEnv): string | null {
   if (!env.demoMode && env.llmProvider === 'gemini' && !env.geminiApiKey.trim()) {
     return 'DEMO_MODE is false and LLM_PROVIDER is "gemini", but GEMINI_API_KEY / LLM_API_KEY is missing in .env.';
+  }
+  if (!env.demoMode && env.llmProvider === 'deepseek' && !(env.deepseekApiKey ?? env.geminiApiKey).trim()) {
+    return 'DEMO_MODE is false and LLM_PROVIDER is "deepseek", but DEEPSEEK_API_KEY / LLM_API_KEY is missing in .env.';
   }
   return null;
 }

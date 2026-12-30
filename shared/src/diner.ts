@@ -171,7 +171,7 @@ export interface AssistantReply {
   speech_error?: string;
   cart: CartSummary;
   preferences: DinerPreferences;
-  provider: 'gemini' | 'rules';
+  provider: 'gemini' | 'deepseek' | 'rules';
   /**
    * The language the reply is in. With automatic language detection the assistant answers in
    * the language the diner spoke, which can differ from the table's chosen language.

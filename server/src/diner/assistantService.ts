@@ -12,7 +12,7 @@ import {
   type ServiceRequestKind,
   type TableSession,
 } from '@smartdine/shared';
-import { hasGeminiConfig, type ServerEnv } from '../env.js';
+import { hasLlmConfig, type ServerEnv } from '../env.js';
 import { callGeminiJson } from '../llm/geminiParser.js';
 import { runServerDemoParse } from '../llm/demoParser.js';
 import { validateAndSanitizeParseResponse } from '../llm/parseService.js';
@@ -44,7 +44,7 @@ export interface AssistantTurn {
   suggestions: string[];
   cart: CartLine[];
   preferences: DinerPreferences;
-  provider: 'gemini' | 'rules';
+  provider: 'gemini' | 'deepseek' | 'rules';
 }
 
 const menuMap = (menu: DinerMenuItem[]) => new Map(menu.map((m) => [m.id, m]));
@@ -226,7 +226,7 @@ async function geminiTurn(ctx: AssistantContext, message: string): Promise<Assis
     suggestions,
     cart: ops.cart,
     preferences: prefs,
-    provider: 'gemini',
+    provider: ctx.env.llmProvider === 'deepseek' ? 'deepseek' : 'gemini',
   };
 }
 
@@ -386,11 +386,11 @@ export function rulesTurn(ctx: AssistantContext, message: string): AssistantTurn
 
 /** One assistant turn: Gemini when configured, the rules when it is off or fails. */
 export async function runAssistantTurn(ctx: AssistantContext, message: string): Promise<AssistantTurn> {
-  if (!ctx.env.demoMode && hasGeminiConfig(ctx.env)) {
+  if (!ctx.env.demoMode && hasLlmConfig(ctx.env)) {
     try {
       return await geminiTurn(ctx, message);
     } catch (err) {
-      console.warn(`[SmartDine Assistant] Gemini failed, using rules: ${err instanceof Error ? err.message : String(err)}`);
+      console.warn(`[SmartDine Assistant] LLM failed, using rules: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
   return rulesTurn(ctx, message);
