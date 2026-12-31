@@ -133,7 +133,7 @@ export async function speak(id: string, text: string, language?: DinerLanguage):
 }
 
 export function placeOrder(id: string, order_note?: string) {
-  return requestJson<{ order: OrderView; added_to_existing: boolean }>(
+  return requestJson<{ order: OrderView; added_to_existing: boolean; unavailable_items?: string[] }>(
     `/api/sessions/${encodeURIComponent(id)}/order`,
     order_note !== undefined ? json({ order_note }) : { method: 'POST' }
   );

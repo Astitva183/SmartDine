@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { MenuItem } from '@smartdine/shared';
+import { SMARTDINE_CONFIG, type MenuItem } from '@smartdine/shared';
 import { hasSupabaseServerConfig, loadEnv, REPO_ROOT } from '../env.js';
 import { createSupabaseAdminClient } from './supabase.js';
 
@@ -80,6 +80,26 @@ export async function syncMenuDetails(supabase: SupabaseClient): Promise<boolean
   return true;
 }
 
+/**
+ * Makes sure dining tables 1..SMARTDINE_CONFIG.tableCount exist. Only missing tables are
+ * added, so existing tables keep their printed QR tokens. Returns false when migration 002
+ * has not created dining_tables yet.
+ */
+export async function seedDiningTables(supabase: SupabaseClient): Promise<boolean> {
+  const rows = Array.from({ length: SMARTDINE_CONFIG.tableCount }, (_, i) => ({
+    table_number: i + 1,
+    label: `Table ${i + 1}`,
+  }));
+  const { error } = await supabase
+    .from('dining_tables')
+    .upsert(rows, { onConflict: 'table_number', ignoreDuplicates: true });
+  if (error) {
+    if (/relation|schema cache|does not exist/i.test(error.message)) return false;
+    throw new Error(`Failed to seed dining_tables: ${error.message}`);
+  }
+  return true;
+}
+
 // Allow running directly via `npm run seed`
 const isDirectExecution =
   process.argv[1] &&
@@ -101,6 +121,8 @@ if (isDirectExecution) {
       console.log(`Seeded ${count} menu_items from data/seed_menu.json into Supabase PostgreSQL.`);
       const synced = await syncMenuDetails(supabase);
       console.log(synced ? 'Synced dish details from data/menu_details.json.' : 'Dish details not synced: run migration 002 first.');
+      const tables = await seedDiningTables(supabase);
+      console.log(tables ? `Dining tables 1-${SMARTDINE_CONFIG.tableCount} are set up.` : 'Dining tables not set up: run migration 002 first.');
     })
     .catch((err) => {
       console.error('[SmartDine Seed] Error:', err instanceof Error ? err.message : err);

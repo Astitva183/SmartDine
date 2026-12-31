@@ -24,8 +24,8 @@ export const SMARTDINE_CONFIG = {
     'vegan',
     'allergy',
   ] as const,
-  /** Default table numbers displayed in the Waiter switcher */
-  tableNumbers: [1, 2, 3, 4, 5, 6, 7, 8] as const,
+  /** How many dining tables the restaurant has: tables 1..tableCount each get a QR code */
+  tableCount: 30,
 } as const;
 
 export function isProtectedModifier(modifier: string): boolean {

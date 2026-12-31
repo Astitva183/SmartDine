@@ -407,7 +407,7 @@ test('Security scan: frontend source & compiled bundle contain no secret env key
       .replace(/\/\/.*$/gm, '');
     // Match executable code (import.meta.env.* or process.env.*) referencing secret server keys
     assert.equal(
-      /(?:import\.meta\.env|process\.env)\.(?:SUPABASE_SERVICE_ROLE_KEY|GEMINI_API_KEY|STT_API_KEY|LLM_API_KEY)/.test(src),
+      /(?:import\.meta\.env|process\.env)\.(?:SUPABASE_SERVICE_ROLE_KEY|GEMINI_API_KEY|DEEPSEEK_API_KEY|STT_API_KEY|LLM_API_KEY)/.test(src),
       false,
       `Secret env accessed in ${file}`
     );
@@ -419,7 +419,7 @@ test('Security scan: frontend source & compiled bundle contain no secret env key
       if (!file.endsWith('.js')) continue;
       const js = fs.readFileSync(path.join(distAssetsDir, file), 'utf-8');
       assert.equal(
-        /SUPABASE_SERVICE_ROLE_KEY|GEMINI_API_KEY|STT_API_KEY|LLM_API_KEY/.test(js),
+        /SUPABASE_SERVICE_ROLE_KEY|GEMINI_API_KEY|DEEPSEEK_API_KEY|STT_API_KEY|LLM_API_KEY/.test(js),
         false,
         `Secret env identifier leaked into built bundle ${file}`
       );
@@ -447,4 +447,60 @@ test('Regression: demoParser resolves primary dish names over aliases, ignores c
   const dinerMenu = seedMenu.map(toDinerMenuItem);
   const puri = dinerMenu.find((m) => m.id === 'puri_sagu')!;
   assert.equal(containsAvoided(puri, ['gluten']), true, 'wheat flour in Puri Sagu must be caught for gluten avoidance');
+});
+
+test('DeepSeek provider calls chat/completions in JSON mode and retries transient errors', async () => {
+  const origFetch = globalThis.fetch;
+  let attempts = 0;
+  let capturedUrl = '';
+  let capturedAuth = '';
+  let capturedBody: Record<string, unknown> | null = null;
+
+  globalThis.fetch = (async (url, init) => {
+    attempts += 1;
+    capturedUrl = String(url);
+    capturedAuth = String((init?.headers as Record<string, string>)?.Authorization ?? '');
+    capturedBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    if (attempts === 1) {
+      return new Response(JSON.stringify({ error: { message: 'Temporary upstream error' } }), { status: 503 });
+    }
+    return new Response(
+      JSON.stringify({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                operations: [{ op: 'add_item', menu_item_id: 'masala_dosa', quantity: 2, modifiers: [] }],
+                unavailable: [],
+                unknown: [],
+              }),
+            },
+          },
+        ],
+      }),
+      { status: 200 }
+    );
+  }) as typeof globalThis.fetch;
+
+  try {
+    const res = await parseOrderTranscript(
+      {
+        ...baseEnv,
+        llmProvider: 'deepseek',
+        llmModel: 'gemini-3.5-flash-lite',
+        deepseekApiKey: 'sk-test-deepseek-key',
+      },
+      { transcript: 'Two masala dosa', tableNumber: 4, currentOrder: [], menu: seedMenu }
+    );
+    assert.equal(attempts, 2);
+    assert.equal(capturedUrl, 'https://api.deepseek.com/chat/completions');
+    assert.equal(capturedAuth, 'Bearer sk-test-deepseek-key');
+    assert.equal((capturedBody as Record<string, unknown> | null)?.model, 'deepseek-chat');
+    assert.deepEqual((capturedBody as Record<string, unknown> | null)?.response_format, { type: 'json_object' });
+    assert.equal(res.provider, 'deepseek');
+    assert.equal(res.model, 'deepseek-chat');
+    assert.equal(res.operations.length, 1);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });

@@ -9,7 +9,7 @@ import {
   type UnavailableItemReport,
   type UnsupportedModifierReport,
 } from '@smartdine/shared';
-import type { ServerEnv } from '../env.js';
+import { resolveDeepSeekModel, type ServerEnv } from '../env.js';
 import { runServerDemoParse } from './demoParser.js';
 import { GeminiApiError, callGeminiJson } from './geminiParser.js';
 import { SYSTEM_PROMPT, buildParseUserPrompt } from './promptBuilder.js';
@@ -326,8 +326,11 @@ export async function parseOrderTranscript(
       return {
         ...sanitized,
         processed_ms: Math.max(1, Math.round(performance.now() - startedAt)),
-        provider: 'gemini',
-        model: env.llmModel || 'gemini-3.5-flash-lite',
+        provider: env.llmProvider === 'deepseek' ? 'deepseek' : 'gemini',
+        model:
+          env.llmProvider === 'deepseek'
+            ? resolveDeepSeekModel(env)
+            : env.llmModel || 'gemini-3.5-flash-lite',
       };
     } catch (err) {
       if (err instanceof GeminiApiError && err.code === 'INVALID_JSON' && attempt === 1) {

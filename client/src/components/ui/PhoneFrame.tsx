@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, useSyncExternalStore, t
 import { BatteryFull, Signal, Wifi } from 'lucide-react';
 import { LiveBackdrop, type SceneName } from './LiveBackdrop';
 import { DishCloud } from '../diner/DishCloud';
+import { ScreenScene } from './ScreenScene';
 
 /*
  * On a laptop or desktop the diner app is shown inside a phone, so it reads as the
@@ -71,6 +72,8 @@ export function PhoneFrame({ children }: { children: ReactNode }) {
 
         {/* The screen: its own background, separate from the wall outside */}
         <div className="phone-screen relative flex h-full w-full flex-col overflow-hidden rounded-[45px]">
+          {/* The tab's own surface: a tint on the glass and one faint drawing, behind the app */}
+          <ScreenScene scene={scene} />
           <div aria-hidden="true" className="phone-status relative z-[80] flex h-[36px] shrink-0 items-center justify-between px-7 text-[13px] font-semibold text-chalk">
             <Clock />
             <span className="absolute top-[8px] left-1/2 h-[22px] w-[92px] -translate-x-1/2 rounded-full bg-black" />

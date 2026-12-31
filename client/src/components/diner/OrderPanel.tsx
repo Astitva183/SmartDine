@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { Check, ChefHat, Clock, MessageCircle, Minus, Plus, Receipt, Star, Trash2, UtensilsCrossed } from 'lucide-react';
-import { ORDER_STAGES, type CartSummary, type LoyaltyStatus, type OrderView } from '@smartdine/shared';
+import { ORDER_STAGES, type CartSummary, type DinerMenuItem, type LoyaltyStatus, type OrderView } from '@smartdine/shared';
 import { SD_MOTION } from '../../design-system/tokens';
 import { ITEM_WORDS, STAGE_WORDS, fill, useT } from '../../diner/i18n';
 import { SteelPlate } from '../ui/SteelPlate';
@@ -9,6 +9,7 @@ import { rupees } from './DishBits';
 
 interface OrderPanelProps {
   cart: CartSummary;
+  menuById?: Map<string, DinerMenuItem>;
   order: OrderView | null;
   orderNote: string;
   closed: boolean;
@@ -38,9 +39,11 @@ const ITEM_TONE: Record<string, string> = {
 
 export function OrderPanel(props: OrderPanelProps) {
   const { t, lang } = useT();
-  const { cart, order, onViewPhoto } = props;
+  const { cart, menuById, order, onViewPhoto } = props;
   const [note, setNote] = useState(props.orderNote);
   useEffect(() => setNote(props.orderNote), [props.orderNote]);
+  const soldOutInCart = cart.lines.filter((l) => menuById?.get(l.menu_item_id)?.available === false);
+  const availableLinesInCart = cart.lines.filter((l) => menuById?.get(l.menu_item_id)?.available !== false);
 
   if (props.closed) {
     return (
@@ -75,28 +78,42 @@ export function OrderPanel(props: OrderPanelProps) {
         <section aria-labelledby="cart-title" className="rounded-[26px] bg-paper p-4 shadow-slip">
           <h2 id="cart-title" className="font-wide text-xl font-bold">{order ? t.addToOrder : t.yourOrder}</h2>
           <ul className="mt-3 flex flex-col divide-y divide-steel-2">
-            {cart.lines.map((l) => (
-              <li key={l.line_id} className="flex items-center gap-3 py-3">
-                <button type="button" onClick={() => onViewPhoto?.(l.menu_item_id)} aria-label={`${l.name}, photo`} className="shrink-0 rounded-full active:scale-95">
-                  <SteelPlate menuItemId={l.menu_item_id} name={l.name} size={60} />
-                </button>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-bold">{l.name}</p>
-                  {l.modifiers.length > 0 && <p className="truncate text-sm text-ink-2">{l.modifiers.join(', ')}</p>}
-                  <p className="text-sm text-ink-2 tnum">{rupees(l.line_total)}</p>
-                </div>
-                <div className="flex items-center rounded-2xl bg-steel">
-                  <button type="button" onClick={() => props.onSetQty(l.line_id, l.quantity - 1)} aria-label={l.quantity === 1 ? `Remove ${l.name}` : `One less ${l.name}`} className="inline-flex h-11 w-10 items-center justify-center">
-                    {l.quantity === 1 ? <Trash2 className="h-4 w-4 text-kumkum" aria-hidden="true" /> : <Minus className="h-4 w-4" aria-hidden="true" />}
+            {cart.lines.map((l) => {
+              const soldOut = menuById?.get(l.menu_item_id)?.available === false;
+              return (
+                <li key={l.line_id} className={`flex items-center gap-3 py-3 ${soldOut ? 'opacity-70' : ''}`}>
+                  <button type="button" onClick={() => onViewPhoto?.(l.menu_item_id)} aria-label={`${l.name}, photo`} className="shrink-0 rounded-full active:scale-95">
+                    <SteelPlate menuItemId={l.menu_item_id} name={l.name} size={60} muted={soldOut} />
                   </button>
-                  <span className="w-5 text-center font-bold tnum">{l.quantity}</span>
-                  <button type="button" onClick={() => props.onSetQty(l.line_id, l.quantity + 1)} aria-label={`One more ${l.name}`} className="inline-flex h-11 w-10 items-center justify-center">
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </div>
-              </li>
-            ))}
+                  <div className="min-w-0 flex-1">
+                    <p className={`truncate font-bold ${soldOut ? 'line-through text-ink-3' : ''}`}>{l.name}</p>
+                    {soldOut && (
+                      <span className="mt-0.5 inline-block rounded-full bg-kumkum-tint px-2 py-0.5 text-xs font-bold text-kumkum-deep">
+                        {t.soldOut}
+                      </span>
+                    )}
+                    {l.modifiers.length > 0 && <p className="truncate text-sm text-ink-2">{l.modifiers.join(', ')}</p>}
+                    <p className="text-sm text-ink-2 tnum">{rupees(l.line_total)}</p>
+                  </div>
+                  <div className="flex items-center rounded-2xl bg-steel">
+                    <button type="button" onClick={() => props.onSetQty(l.line_id, l.quantity - 1)} aria-label={l.quantity === 1 ? `Remove ${l.name}` : `One less ${l.name}`} className="inline-flex h-11 w-10 items-center justify-center">
+                      {l.quantity === 1 ? <Trash2 className="h-4 w-4 text-kumkum" aria-hidden="true" /> : <Minus className="h-4 w-4" aria-hidden="true" />}
+                    </button>
+                    <span className="w-5 text-center font-bold tnum">{l.quantity}</span>
+                    <button type="button" disabled={soldOut} onClick={() => props.onSetQty(l.line_id, l.quantity + 1)} aria-label={`One more ${l.name}`} className="inline-flex h-11 w-10 items-center justify-center disabled:opacity-35">
+                      <Plus className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
+          {soldOutInCart.length > 0 && (
+            <p role="status" className="mt-2 rounded-2xl bg-kumkum-tint px-3.5 py-2.5 text-sm font-semibold text-kumkum-deep">
+              {soldOutInCart.map((l) => l.name).join(', ')}: {t.soldOut}.{' '}
+              {availableLinesInCart.length > 0 ? 'Only available items will be ordered.' : 'Remove sold-out items to order.'}
+            </p>
+          )}
           <label className="mt-2 block">
             <span className="text-sm font-semibold text-ink-2">{t.kitchenNote}</span>
             <textarea
@@ -116,7 +133,7 @@ export function OrderPanel(props: OrderPanelProps) {
           <p className="text-right text-xs text-ink-3">{t.taxesAtBill}</p>
           <button
             type="button"
-            disabled={props.placing}
+            disabled={props.placing || availableLinesInCart.length === 0}
             onClick={() => props.onPlace(note)}
             className="mt-3 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-leaf text-lg font-bold text-paper shadow-lift disabled:opacity-60"
           >
